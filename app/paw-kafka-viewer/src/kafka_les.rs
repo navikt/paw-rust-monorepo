@@ -226,7 +226,8 @@ fn skann(sok: Søk, kafka_config: KafkaConfig, ut: mpsc::Sender<RåHendelse>) {
                 "group.id",
                 format!("paw-kafka-viewer-{}", uuid::Uuid::new_v4()),
             )
-            .set("enable.auto.commit", "false");
+            .set("enable.auto.commit", "false")
+            .set("enable.partition.eof", "true");
         let consumer: BaseConsumer = client_config.create()?;
         let (low, high) =
             consumer.fetch_watermarks(&sok.topic, sok.partisjon, Duration::from_secs(10))?;
@@ -284,6 +285,7 @@ fn skann(sok: Søk, kafka_config: KafkaConfig, ut: mpsc::Sender<RåHendelse>) {
                         break;
                     }
                 }
+                Some(Err(rdkafka::error::KafkaError::PartitionEOF(_))) => break,
                 Some(Err(_)) => {
                     let _ = ut.blocking_send(RåHendelse::Feil);
                     return Ok(());
