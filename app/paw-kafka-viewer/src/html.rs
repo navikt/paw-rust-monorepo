@@ -18,7 +18,12 @@ table { border-collapse: collapse; }
 th, td { padding: .25rem .75rem; border: 1px solid #9aa8b3; text-align: left; }
 "#;
 
-pub fn startside(topics: &[String], p: &Søkeparam, aktivt_søk: bool) -> String {
+pub fn startside(
+    topics: &[String],
+    p: &Søkeparam,
+    valgte: &[String],
+    avbryt: Option<&str>,
+) -> String {
     let (topic, partisjon, fra_offset, maks_treff, trace_id, regex) = (
         &p.topic,
         &p.partisjon,
@@ -67,26 +72,26 @@ pub fn startside(topics: &[String], p: &Søkeparam, aktivt_søk: bool) -> String
                 form method="get" action="/trace" {
                     h2 { "Søk i flere topics etter trace-id" }
                     label for="trace_id_topics" { "Trace-id" }
-                    input id="trace_id_topics" name="trace_id" pattern="[0-9a-f]{32}" required;
+                    input id="trace_id_topics" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id) required;
                     label for="trace_partisjon" { "Partisjon" }
-                    input id="trace_partisjon" name="partisjon" type="number" value="0" required;
+                    input id="trace_partisjon" name="partisjon" type="number" value=(partisjon) required;
                     label for="trace_offset" { "Fra offset" }
-                    input id="trace_offset" name="fra_offset" type="number" value="0" required;
+                    input id="trace_offset" name="fra_offset" type="number" value=(fra_offset) required;
                     label for="trace_max" { "Maks treff per topic" }
-                    input id="trace_max" name="maks_treff" type="number" value="100" required;
+                    input id="trace_max" name="maks_treff" type="number" value=(maks_treff) required;
                     fieldset {
                         legend { "Topics" }
                         @for option in topics {
                             label {
-                                input type="checkbox" name="topic" value=(option) checked[option == topic];
+                                input type="checkbox" name="topic" value=(option) checked[valgte.contains(option)];
                                 (option)
                             }
                         }
                     }
                     button type="submit" { "Søk i topics" }
                 }
-                @if aktivt_søk {
-                    p { a href="/" { "Avbryt" } }
+                @if let Some(avbryt) = avbryt {
+                    p { a href=(avbryt) { "Avbryt" } }
                 }
                 main id="resultater" {}
             }

@@ -58,22 +58,43 @@ impl Default for Søkeparam {
     }
 }
 
-async fn forside(State(state): State<ViewerState>) -> Html<String> {
-    Html(vis::startside(
+async fn forside(
+    State(state): State<ViewerState>,
+    RawQuery(query): RawQuery,
+) -> Result<Html<String>, StatusCode> {
+    let pairs = decode_query(query.as_deref().unwrap_or(""))?;
+    let standard = Søkeparam::default();
+    let verdi = |navn: &str, standard: &str| query_value(&pairs, navn).unwrap_or(standard.into());
+    let valgte: Vec<String> = pairs
+        .iter()
+        .filter(|(key, _)| key == "topic")
+        .map(|(_, value)| value.clone())
+        .collect();
+    let param = Søkeparam {
+        topic: valgte
+            .first()
+            .or(state.gyldige_topics.first())
+            .cloned()
+            .unwrap_or_default(),
+        partisjon: verdi("partisjon", &standard.partisjon),
+        fra_offset: verdi("fra_offset", &standard.fra_offset),
+        maks_treff: verdi("maks_treff", &standard.maks_treff),
+        trace_id: verdi("trace_id", ""),
+        ..standard
+    };
+    Ok(Html(vis::startside(
         &state.gyldige_topics,
-        &Søkeparam {
-            topic: state.gyldige_topics.first().cloned().unwrap_or_default(),
-            ..Default::default()
-        },
-        false,
-    ))
+        &param,
+        &valgte,
+        None,
+    )))
 }
 
 async fn vis_søk(
     State(state): State<ViewerState>,
     Query(param): Query<Søkeparam>,
 ) -> Html<String> {
-    Html(vis::startside(&state.gyldige_topics, &param, false))
+    Html(vis::startside(&state.gyldige_topics, &param, &[], None))
 }
 
 async fn les_søk(
@@ -81,7 +102,7 @@ async fn les_søk(
     Form(param): Form<Søkeparam>,
 ) -> Result<Response, StatusCode> {
     let sok = til_sok(&state.gyldige_topics, &param)?;
-    let initial = vis::startside(&state.gyldige_topics, &param, true);
+    let initial = vis::startside(&state.gyldige_topics, &param, &[], Some("/"));
     let prefix = initial
         .strip_suffix("</main></body></html>")
         .unwrap_or(&initial)
@@ -216,7 +237,8 @@ async fn trace_søk(
             trace_id: trace_id.clone(),
             regex: String::new(),
         },
-        true,
+        &topics,
+        Some(&format!("/?{}", query.as_deref().unwrap_or(""))),
     );
     let prefix = initial
         .strip_suffix("</main></body></html>")
