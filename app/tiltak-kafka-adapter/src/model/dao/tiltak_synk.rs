@@ -110,12 +110,12 @@ pub async fn insert(
         ) VALUES ($1, $2, $3, $4, $5, $6)
         "#,
     )
-    .bind(&row.periode_id)
-    .bind(&row.synk_id)
+    .bind(row.periode_id)
+    .bind(row.synk_id)
     .bind(&row.status)
-    .bind(&row.status_endret)
-    .bind(&row.sist_kjoert)
-    .bind(&row.antall_feil)
+    .bind(row.status_endret)
+    .bind(row.sist_kjoert)
+    .bind(row.antall_feil)
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())

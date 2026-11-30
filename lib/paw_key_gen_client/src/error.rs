@@ -4,6 +4,6 @@ pub enum PawKeyGenClientError {
     NotAuthorized,
     #[error("Autentisering feilet")]
     AuthenticationFailed,
-    #[error("Ukjent feil: {0}")]
-    UnknownError(String),
+    #[error("Kall feilet med status {0}")]
+    UnknownStatus(reqwest::StatusCode),
 }

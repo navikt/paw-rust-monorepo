@@ -36,6 +36,8 @@ pub struct SynkConfig {
     pub request_grace_time: Duration,
     pub maks_feil_per_rad: i32,
     pub maks_feil_per_kjoering: u32,
+    #[serde(deserialize_with = "duration::iso8601::deserialize")]
+    pub publiser_timeout: Duration,
 }
 
 impl SynkConfig {

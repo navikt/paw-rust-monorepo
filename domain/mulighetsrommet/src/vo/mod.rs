@@ -1,6 +1,7 @@
 pub mod arrangor;
 pub mod deltakelse;
 pub mod gjennomforing;
+pub mod norsk_ident;
 pub mod opphav;
 pub mod status;
 pub mod tiltakskode;
@@ -10,6 +11,7 @@ pub mod virksomhet;
 pub use arrangor::Arrangor;
 pub use deltakelse::{ArenaDeltakelse, Deltakelse, TeamKometDeltakelse, TeamTiltakAvtale};
 pub use gjennomforing::Gjennomforing;
+pub use norsk_ident::NorskIdent;
 pub use opphav::TiltakshistorikkOpphav;
 pub use status::{
     ArenaStatus, TeamKometAarsak, TeamKometStatus, TeamKometStatusType, TeamTiltakStatus,

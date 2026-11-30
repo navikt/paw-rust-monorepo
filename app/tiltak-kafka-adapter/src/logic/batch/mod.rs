@@ -1,6 +1,7 @@
 use crate::model::dao::tiltak_synk::BatchTiltakSynkRow;
 use std::ops::ControlFlow;
 
+pub mod endring;
 pub mod task;
 pub mod tiltak_synk;
 

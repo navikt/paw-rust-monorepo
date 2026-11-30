@@ -81,12 +81,7 @@ impl PawKeyGenClient {
             reqwest::StatusCode::FORBIDDEN => {
                 Err(PawKeyGenClientError::AuthenticationFailed.into())
             }
-            _ => {
-                let status = response.status();
-                let text = response.text().await.unwrap_or_default();
-                let error = format!("Kall feilet med status {}: {}", status, text);
-                Err(PawKeyGenClientError::UnknownError(error).into())
-            }
+            status => Err(PawKeyGenClientError::UnknownStatus(status).into()),
         }
     }
 }
@@ -94,6 +89,7 @@ impl PawKeyGenClient {
 #[cfg(test)]
 mod tests {
     use crate::client::PawKeyGenClient;
+    use crate::error::PawKeyGenClientError;
     use crate::model::IdentitetType;
     use mockito::{Mock, Server, ServerGuard};
     use paw_kafka_key_gen_api_mock::{
@@ -167,6 +163,43 @@ mod tests {
         assert_eq!(folkeregisterident_2.gjeldende, false);
         assert!(response.pdl_identiteter.is_none());
         assert!(response.konflikter.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_error_response_body_is_not_exposed() {
+        let mut server = Server::new_async().await;
+        let mock = server
+            .mock("POST", "/api/v2/hent")
+            .with_status(500)
+            .with_body("sensitiv-body")
+            .create_async()
+            .await;
+        let client = PawKeyGenClient::new(
+            server.url(),
+            "test-scope".to_string(),
+            reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .expect("Failed to build reqwest client"),
+            Arc::new(TokenClientStub::new()),
+        );
+
+        let err = client
+            .hent("01017012345".to_string())
+            .await
+            .expect_err("Forventet feilstatus");
+
+        let debug = format!("{err:?}");
+        let display = err.to_string();
+        assert!(!debug.contains("sensitiv-body"));
+        assert!(!display.contains("sensitiv-body"));
+        assert!(matches!(
+            err.downcast_ref::<PawKeyGenClientError>(),
+            Some(PawKeyGenClientError::UnknownStatus(
+                reqwest::StatusCode::INTERNAL_SERVER_ERROR
+            ))
+        ));
+        mock.assert_async().await;
     }
 
     struct TestContext {

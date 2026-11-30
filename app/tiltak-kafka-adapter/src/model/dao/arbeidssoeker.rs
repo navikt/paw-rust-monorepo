@@ -57,9 +57,9 @@ pub async fn insert(
         ) VALUES ($1, $2, $3)
         "#,
     )
-    .bind(&row.periode_id)
+    .bind(row.periode_id)
     .bind(&row.identitetsnummer)
-    .bind(&row.periode_startet)
+    .bind(row.periode_startet)
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -80,9 +80,9 @@ pub async fn update(
         WHERE periode_id = $1
         "#,
     )
-    .bind(&row.periode_id)
+    .bind(row.periode_id)
     .bind(&row.identitetsnummer)
-    .bind(&row.periode_startet)
+    .bind(row.periode_startet)
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -100,7 +100,7 @@ pub async fn delete_by_periode_id(
         WHERE periode_id = $1
         "#,
     )
-    .bind(&periode_id)
+    .bind(periode_id)
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())

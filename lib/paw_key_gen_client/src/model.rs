@@ -34,12 +34,12 @@ impl IdentitetResponse {
     pub fn filter_by_type(&self, identitet_type: IdentitetType) -> Vec<Identitet> {
         self.identiteter
             .iter()
-            .map(|i| i.clone())
             .filter(|i| i.identitet_type == identitet_type)
+            .cloned()
             .collect::<Vec<Identitet>>()
     }
     pub fn har_konflikter(&self) -> bool {
-        self.konflikter.is_some() && self.konflikter.as_ref().unwrap().len() > 0
+        self.konflikter.is_some() && !self.konflikter.as_ref().unwrap().is_empty()
     }
 }
 

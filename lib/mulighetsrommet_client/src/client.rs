@@ -50,7 +50,7 @@ impl MulighetsrommetClient {
     #[tracing::instrument(skip_all)]
     pub async fn hent_historikk(
         &self,
-        identer: &Vec<String>,
+        identer: &[String],
     ) -> Result<TiltakshistorikkV1Response, MulighetsrommetClientError> {
         let token = self
             .inner

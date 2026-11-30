@@ -1,0 +1,94 @@
+use mulighetsrommet::vo::deltakelse::Deltakelse;
+use serde::Serialize;
+use std::fmt;
+use uuid::Uuid;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TiltakshistorikkHendelse {
+    pub periode_id: Uuid,
+    pub historikk: Vec<Deltakelse>,
+}
+
+impl fmt::Debug for TiltakshistorikkHendelse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TiltakshistorikkHendelse")
+            .field("periode_id", &self.periode_id)
+            .field("antall_deltakelser", &self.historikk.len())
+            .finish()
+    }
+}
+
+impl TiltakshistorikkHendelse {
+    pub fn payload(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(self)
+    }
+}
+
+pub fn kafka_key(arbeidssoeker_id: i64) -> [u8; 8] {
+    arbeidssoeker_id.to_be_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
+
+    fn historikk() -> Vec<Deltakelse> {
+        serde_json::from_value::<TiltakshistorikkV1Response>(serde_json::json!({
+            "historikk": [{
+                "type": "TeamTiltakAvtale",
+                "norskIdent": "01017012345",
+                "startDato": null,
+                "sluttDato": null,
+                "opprettetTidspunkt": "2026-01-01T00:00:00Z",
+                "oppdatertTidspunkt": "2026-01-02T00:00:00Z",
+                "id": "tiltak-id",
+                "tittel": "Arbeidstrening",
+                "tiltakstype": {"tiltakskode": "ARBEIDSTRENING", "navn": "Arbeidstrening"},
+                "status": "GJENNOMFORES",
+                "stillingsprosent": 100.0,
+                "dagerPerUke": 5.0,
+                "arbeidsgiver": {"organisasjonsnummer": "123456789", "navn": "Arbeidsgiver"},
+                "opphav": "TEAM_TILTAK"
+            }]
+        }))
+        .unwrap()
+        .historikk
+    }
+
+    #[test]
+    fn key_er_8_byte_big_endian() {
+        assert_eq!(kafka_key(1), [0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(kafka_key(0x0102030405060708), [1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn payload_har_periode_id_og_historikk() {
+        let periode_id = Uuid::new_v4();
+        let hendelse = TiltakshistorikkHendelse {
+            periode_id,
+            historikk: historikk(),
+        };
+
+        let json: serde_json::Value = serde_json::from_slice(&hendelse.payload().unwrap()).unwrap();
+
+        assert_eq!(json["periodeId"], periode_id.to_string());
+        assert_eq!(json["historikk"][0]["type"], "TeamTiltakAvtale");
+        assert_eq!(json["historikk"][0]["id"], "tiltak-id");
+    }
+
+    #[test]
+    fn debug_viser_ikke_innhold() {
+        let hendelse = TiltakshistorikkHendelse {
+            periode_id: Uuid::new_v4(),
+            historikk: historikk(),
+        };
+
+        let debug = format!("{hendelse:?}");
+
+        assert!(!debug.contains("01017012345"));
+        assert!(!debug.contains("Arbeidstrening"));
+        assert!(debug.contains("antall_deltakelser: 1"));
+    }
+}

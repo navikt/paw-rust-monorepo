@@ -202,7 +202,7 @@ fn create_tiltakshistorikk_response(identitetsnummer: String) -> Mulighetsrommet
 
 fn create_team_tiltak_avtale(identitetsnummer: String) -> Deltakelse {
     Deltakelse::TeamTiltakAvtale(TeamTiltakAvtale {
-        norsk_ident: identitetsnummer,
+        norsk_ident: identitetsnummer.into(),
         start_dato: None,
         slutt_dato: None,
         opprettet_tidspunkt: Utc::now().to_string(),

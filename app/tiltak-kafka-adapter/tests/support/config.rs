@@ -11,5 +11,6 @@ pub fn synk_config(maks_feil_per_kjoering: u32) -> SynkConfig {
         request_grace_time: Duration::ZERO,
         maks_feil_per_rad: 10,
         maks_feil_per_kjoering,
+        publiser_timeout: Duration::from_secs(10),
     }
 }

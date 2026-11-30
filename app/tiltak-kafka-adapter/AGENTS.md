@@ -7,7 +7,7 @@ Appen har en periodekonsument og en arbeidsliste i Postgres. Den skal:
 1. Konsumere `paw.arbeidssokerperioder-v1` og holde en arbeidsliste med aktive perioder i Postgres.
 2. Kjøre en skedulert jobb hvert 10. minutt som synkroniserer hver arbeidssøker. Vellykket synkroniserte arbeidssøkere blir klare for ny synkronisering etter 2 timer.
 3. Hente alle identer fra `paw_kafka_key_gen` og tiltakshistorikk fra Mulighetsrommet.
-4. (Senere) Produsere Kafka-melding og oppdatere status i samme logiske operasjon.
+4. Publisere endret tiltakshistorikk på `paw.arbeidsmarkedstiltak-beta-v1` og oppdatere status i samme logiske operasjon (todo 11, pågår).
 
 Arkitekturen skal tåle flere instanser. Instansene koordinerer gjennom `tiltak_synk` i Postgres.
 
@@ -21,7 +21,8 @@ Arkitekturen skal tåle flere instanser. Instansene koordinerer gjennom `tiltak_
 | Identer | `paw_key_gen_client::finn_identiteter`, send alle `FOLKEREGISTERIDENT` (gjeldende og historiske) | API-et krever historiske identer for komplett historikk. |
 | Auth mot Mulighetsrommet og key-gen | Entra M2M via `texas_client` | Avklart med Mulighetsrommet. |
 | Ukjente enum-verdier | `Ukjent(String)` | Nye tiltakstyper skal ikke stoppe jobben. |
-| Lagring av tiltakshistorikk | Ingen | Data går bare videre i Kafka-meldingen. |
+| Lagring av tiltakshistorikk | Bare kontrollrader `(deltakelse_id, oppdatert_tidspunkt)` i `tiltak_deltakelse` | Innholdet går bare videre i Kafka-meldingen. Kontrollradene avgjør om historikken er endret, slik at uendret historikk ikke publiseres på nytt. |
+| Kafka-key | `arbeidssoeker_id` fra key-gen, 8 byte big-endian | `record_key` er ikke unik. En person med periode har alltid `arbeidssoeker_id`. |
 
 ### Tabellene `arbeidssoekere` og `tiltak_synk`
 
@@ -46,6 +47,23 @@ CREATE TABLE tiltak_synk
 CREATE INDEX arbeidssoekere_identitetsnummer_idx ON arbeidssoekere (identitetsnummer);
 CREATE INDEX tiltak_synk_status_idx ON tiltak_synk (status, status_endret);
 ```
+
+Todo 11 la til (`20261127010000_tiltak_deltakelse.sql`):
+
+```sql
+CREATE TABLE tiltak_deltakelse (
+    periode_id UUID NOT NULL REFERENCES arbeidssoekere (periode_id) ON DELETE CASCADE,
+    deltakelse_id VARCHAR(100) NOT NULL,
+    oppdatert_tidspunkt VARCHAR(50) NOT NULL,
+    PRIMARY KEY (periode_id, deltakelse_id)
+);
+
+ALTER TABLE arbeidssoekere ADD COLUMN arbeidssoeker_id BIGINT NULL;
+```
+
+- `tiltak_deltakelse` holder siste publiserte mengde deltakelser per periode. `oppdatert_tidspunkt` lagres som strengen fra Mulighetsrommet og sammenlignes eksakt. Tabellen har ikke fnr eller deltakelsesinnhold.
+- `arbeidssoekere.arbeidssoeker_id` er key for siste melding som kan ligge på topicet for perioden. `NULL` betyr at det ikke ligger noen verdi der. Konsumentens `update` rører ikke kolonnen.
+- Ny periode gir nye rader, og CASCADE fra `arbeidssoekere` fjerner kontrollradene til den gamle. Historikken sendes da på nytt.
 
 - Konsumenten skriver bare til `arbeidssoekere`. Init-steget i jobben oppretter manglende rader i `tiltak_synk`, både for perioder som allerede ligger i dev og for nye perioder.
 - Ved periodeslutt slettes raden i `arbeidssoekere`. Postgres sletter raden i `tiltak_synk` via `ON DELETE CASCADE`.
@@ -189,9 +207,52 @@ Frigi (`frigi_aktive`) bruker malen i `update_status` med `AKTIV` → `VENTER`, 
 
 `antall_feil` i `tiltak_synk` er en egen teller per rad over flere kjøringer. Den styrer `FEILET` → `AVBRUTT`.
 
-### Kafka og database (designes senere)
+### Kafka-produksjon (todo 11)
 
-DB og Kafka kan ikke dele en atomisk transaksjon, og outbox er uaktuelt fordi historikken ikke skal lagres. Forslaget er å sende til Kafka og vente på leveringsbekreftelse, og deretter commite status `FERDIG`. Det gir at-least-once, så konsumentene må tåle duplikater. Perioden kan bli avsluttet mens raden er `AKTIV`. DB-vakten stopper da statusoppdateringen, men Kafka-meldingen kan alt være sendt. Begge deler avklares i designet av Kafka-produksjon. Frem til da kaller synkroniseringen en `TiltakshistorikkPublisher`-trait med en implementasjon som bare logger antall deltakelser.
+Jobben bruker fortsatt `TiltakshistorikkPublisher` med `LoggPublisher`. Byggeklossene under finnes, men er ikke koblet inn i jobben eller konsumenten ennå. Se todo 11 for status.
+
+#### Kontrakt for konsumentene
+
+- Topic: `paw.arbeidsmarkedstiltak-beta-v1`, compacted. Topicet er definert i et annet repo.
+- Key: `arbeidssoeker_id` som 8 byte big-endian (`model::hendelse::kafka_key`).
+- Verdi: JSON `TiltakshistorikkHendelse { periodeId, historikk }`. `historikk` er deltakelsene som Mulighetsrommet returnerer, med `type`-tag og `norskIdent`.
+- Tombstone (verdi `null`) betyr at det ikke finnes historikk for personen lenger. Det sendes når alle deltakelser er borte, når perioden avsluttes og på gammel key når `arbeidssoeker_id` endres.
+- Mangler key på topicet, har personen ingen historikk. Tom `historikk` sendes aldri.
+- Samme verdi kan komme to ganger på samme key (se duplikatvindu under).
+
+#### Når jobben sender
+
+| Situasjon | Handling |
+|---|---|
+| Ingen historikk og ingen kontrollrader | Ingenting sendes |
+| Mengden `(deltakelse_id, oppdatert_tidspunkt)` er lik kontrollradene, og key er uendret | Ingenting sendes, raden går til `FERDIG` |
+| Mengden er endret | Ny verdi sendes, kontrollradene erstattes |
+| Alle deltakelser er borte | Tombstone sendes, kontrollradene slettes, `arbeidssoeker_id` blir `NULL` |
+| `arbeidssoeker_id` er endret (identitetsmerge) | Tombstone på gammel key, så verdi på ny key |
+| Ny periode | CASCADE har fjernet kontrollradene, så alt sendes på nytt |
+
+#### Flyt per arbeidssøker (endret steg 5)
+
+1. key-gen gir identer og `arbeidssoeker_id`. `None` gir `SynkFeil::ManglerArbeidssoekerId` og `FEILET`.
+2. Mulighetsrommet gir historikken.
+3. Les kontrollradene og sjekk `er_endret`. Uendret gir `sett_ferdig`.
+4. Endret: én DB-transaksjon holdes åpen mens meldingen sendes.
+   1. `arbeidssoeker::select_arbeidssoeker_id_for_update` låser raden i `arbeidssoekere` og gir gammel key. Ingen rad betyr at perioden er avsluttet, og ingenting sendes.
+   2. `update_resultat(FERDIG)` med `synk_id`-vakt. 0 rader gir rollback, og ingenting sendes.
+   3. Erstatt kontrollradene og sett `arbeidssoekere.arbeidssoeker_id`.
+   4. Send og vent på leveringsbekreftelse.
+   5. Bekreftet levering gir commit. Feil eller timeout gir rollback og `FEILET` i egen transaksjon.
+5. Feil eller timeout etter sending kan bety at meldingen likevel ble levert (R1). Sammen med `FEILET` settes derfor `arbeidssoeker_id = key`, slik at periodeslutt alltid sender tombstone.
+
+Låsrekkefølgen er alltid `arbeidssoekere` før `tiltak_synk`, både i jobben og i konsumenten (DELETE med CASCADE). Låses `tiltak_synk` først i jobben, kan den gå i deadlock med konsumenten ved periodeslutt. Låsene holdes til meldingen er avgjort. Det eneste duplikatvinduet er at commit feiler etter bekreftet levering. Da sendes samme verdi på samme key ved neste kjøring, noe en compacted topic tåler.
+
+#### Konsumenten ved periodeslutt
+
+I HWM-transaksjonen: `arbeidssoeker::select_arbeidssoeker_id_for_update` venter på en pågående synk av perioden. Er `arbeidssoeker_id` satt, sendes tombstone, og konsumenten venter på bekreftelse før arbeidssøkeren slettes. Kafka-feil ruller tilbake transaksjonen, og meldingen prosesseres på nytt.
+
+#### Producer
+
+`KafkaSender` (`src/kafka/publisher.rs`) lager en `FutureProducer` fra `KafkaConfig::rdkafka_client_config()`. `producer_config` fjerner konsumentinnstillingene og setter `acks=all`, `enable.idempotence=true`, `message.timeout.ms = publiser_timeout`, `queue.buffering.max.kbytes=1024`, `linger.ms=0` og `compression.type=zstd`. `send` venter på leveringen og returnerer `Leveranse { partition, offset }`. Køventetiden er også `publiser_timeout`, så verste fall er omtrent 2 × `publiser_timeout`.
 
 ### Config
 
@@ -199,7 +260,7 @@ DB og Kafka kan ikke dele en atomisk transaksjon, og outbox er uaktuelt fordi hi
 
 ```toml
 [synk]
-aktivert = true               # false slår av hele synk-tasken
+aktivert = false              # false slår av hele synk-tasken
 task_interval = "PT10M"
 synk_interval = "PT2H"        # ventetid før FERDIG/AVBRUTT og hengende AKTIV går til VENTER
 batch_size = 100
@@ -207,13 +268,14 @@ batch_grace_time = "PT0S"
 request_grace_time = "PT0S"
 maks_feil_per_rad = 10
 maks_feil_per_kjoering = 10
+publiser_timeout = "PT10S"    # leveringstimeout for Kafka (message.timeout.ms)
 ```
 
 Lokalt er `aktivert = true`, `task_interval = "PT1M"`, `synk_interval = "PT10M"`, `batch_size = 10` og begge feilgrensene 3.
 
 Durations leses med `duration::iso8601::deserialize` til `std::time::Duration`. `SynkConfig::synk_interval_grensed()` gir tidsgrensen `Utc::now() - synk_interval`.
 
-`[kafka]` har `paw_periode_topic` og `paw_arbeidsmarkedstiltak_topic` (`paw.arbeidsmarkedstiltak-beta-v1` i nais). Det siste er klart for todo 11 og brukes ikke ennå.
+`[kafka]` har `paw_periode_topic` og `paw_arbeidsmarkedstiltak_topic` (`paw.arbeidsmarkedstiltak-beta-v1` i nais, `paw.arbeidsmarkedstiltak-v1` lokalt). Det siste brukes av `KafkaSender` når den kobles inn i `main.rs`.
 
 Klientconfig ligger i egne filer, som i `kartlegging-api`:
 
@@ -231,7 +293,11 @@ Scope bygges fra `NAIS_CLUSTER_NAME`, som Nais setter. Samme mønster som `tilga
 - `src/logic/service/arbeidssoeker.rs`: `ArbeidssoekerService` med de spissede overgangene, hver i egen transaksjon: `init_manglende`, `prosesser_feilede` (steg 2, med hengende `AKTIV`, returnerer `Gjenoppretting`), `prosesser_avbrutte` (steg 3), `prosesser_ferdige` (steg 4), `sett_ferdig`, `sett_feilet` og `frigi_aktive(synk_id)`.
 - `src/logic/batch/mod.rs`: `BatchSlutt` (`IngenVentende` eller `Stoppet`), `Kjoering` og `trait BatchBehandler`. Callbacken er en trait og ikke en `AsyncFnMut`-closure, fordi futures fra async closures ikke blir `Send` og ikke kan kjøres i `tokio::spawn`.
 - `src/logic/batch/tiltak_synk.rs`: `for_hver_batch` (batchløkken med stoppbetingelsen) og `TiltakSynkJobb` med `run(synk_id)` som kjører de fem stegene og returnerer `Kjoering`. Steg 5 implementerer `BatchBehandler` i den private structen `Steg5`, som holder feiltelleren.
-- `src/kafka/publisher.rs`: `trait TiltakshistorikkPublisher` og `LoggPublisher`.
+- `src/kafka/publisher.rs`: `trait TiltakshistorikkPublisher` og `LoggPublisher` (brukes av jobben i dag). I tillegg `trait HendelseSender` med `send(arbeidssoeker_id, Melding)`, der `Melding` er `Verdi(&TiltakshistorikkHendelse)` eller `Tombstone`, `KafkaSender`, `producer_config`, `Leveranse` og `SendFeil`. `TiltakshistorikkPublisher` erstattes av `HendelseSender` når flyten kobles inn.
+- `src/model/hendelse.rs`: `TiltakshistorikkHendelse` (JSON, camelCase) med `payload()` og `kafka_key(arbeidssoeker_id)`. `Debug` viser bare `periode_id` og antall deltakelser.
+- `src/model/dao/tiltak_deltakelse.rs`: `TiltakDeltakelseRow`, `select_by_periode_id`, `erstatt(periode_id, rader)` (DELETE og så INSERT med `UNNEST`) og `count`. `arbeidssoeker.rs` har `select_arbeidssoeker_id_for_update` (ytre `None` betyr at raden i `arbeidssoekere` ikke finnes) og `update_arbeidssoeker_id`.
+- `src/logic/batch/endring.rs`: `kontrollrader(historikk)` og `er_endret(lagret, historikk)`. `er_endret` er en `todo!()`-stub (rød sone).
+- `domain/mulighetsrommet`: `Deltakelse::id()` og `oppdatert_tidspunkt()`. `norsk_ident` er `NorskIdent` med maskert `Debug`, og `Debug` for `TiltakshistorikkV1Request` viser bare antall identer.
 - `src/logic/batch/task.rs`: interval-løkke som kaller `run`. Første kjøring skjer etter ett helt `task_interval`, ikke ved oppstart. Er `aktivert = false`, logger tasken det og gjør ingenting.
 - `tests/support/`: felles testhjelpere (testdata, SQL for å opprette og lese rader, mocks for key-gen og Mulighetsrommet, config). Integrasjonstestene i `tests/batch`, `tests/logic` og `tests/model` kompileres som moduler under `tests/support/test_kafka_producer.rs`.
 - `src/config.rs`, `main.rs`: config, `texas_client`, klienter og task i `tokio::select!`.
@@ -246,6 +312,8 @@ Navn følger prefikset i kildekoden (`paw_tiltak_kafka_adapter_`). I tillegg kom
   - `eldste_synkronisering_sekunder`: `now - MIN(sist_kjoert)` over alle rader, 0 når tabellen er tom. Nye rader har `epoch` og gir høy verdi til første kjøring.
   - `vedvarende_feil`: rader med `antall_feil >= 5` (`VEDVARENDE_FEIL_GRENSE`). Varsel i Grafana settes opp utenfor repoet.
 - `#[instrument]` på kjøring (`synk_id`) og per arbeidssøker (`periode_id`). Ingen fnr i logger eller spans.
+- Gjenstår i todo 11: `resultat` får verdiene `publisert` og `uendret`, og `database{type="deltakelser_total"}` teller kontrollrader. Logg `periode_id`, antall deltakelser, partition og offset. Aldri payload.
+- `PawKeyGenClientError::UnknownStatus` har bare HTTP-status. Responsbodyen fra key-gen kan inneholde fnr og logges ikke.
 
 ### Nais
 
@@ -262,9 +330,11 @@ Navn følger prefikset i kildekoden (`paw_tiltak_kafka_adapter_`). I tillegg kom
 - SQL for claim (`FOR UPDATE SKIP LOCKED` med `t.status = 'VENTER'`-vakt), gjenoppretting og statusoppdatering med `synk_id`-vakt (samtidighet mellom instanser)
 - Stoppbetingelsen i batchløkken
 - Avbruddslogikken (feilteller per kjøring og `AVBRUTT` per rad)
-- Rekkefølgen Kafka-sending og DB-commit (når Kafka designes)
+- Transaksjonen rundt Kafka-sendingen i steg 5, inkludert R1 (`arbeidssoeker_id = key` ved feil)
+- Tombstone i konsumenten ved periodeslutt
+- `er_endret`, som avgjør hva som sendes
 
-Assistenten implementerer SQL for samtidighet og avbruddslogikken. Utvikleren reviewer.
+Assistenten implementerte SQL for samtidighet og avbruddslogikken. Utvikleren reviewer. Rød sone i todo 11 leveres som stubs og testskjeletter som utvikleren skriver selv, med mindre utvikleren eksplisitt ber assistenten implementere dem.
 
 Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerplate.
 
@@ -285,6 +355,10 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
 - Batchløkke (`tests/batch/tiltak_synk_batch.rs`): stopper når claim gir 0 rader, når alle `VENTER` er låst av en annen instans, og når behandleren ber om stopp.
 - Metrikker: enhetstester av `SynkStatistikk::fra_rader` (tom tabell, summering og eldste synkronisering).
 - Jobb med testcontainers og mockito (`tests/batch/tiltak_synk_batch.rs`): hele kjøringen fra init til `FERDIG`, 401/403/5xx gir `FEILET`, slettet periode under kjøring, og kjøringen stopper ved feil nummer 10 med resten av batchen tilbake i `VENTER`.
+- Kontrollrader (`tests/model/tiltak_deltakelse_dao.rs`): `erstatt` og `select` rundtur, `erstatt` med tom liste sletter, CASCADE når arbeidssøkeren slettes, og `arbeidssoeker_id` settes og leses.
+- Kafka (enhetstester): `kafka_key` er 8 byte big-endian, payload har `periodeId` og `historikk`, `Debug` viser ikke innhold, og `producer_config` fjerner konsumentinnstillinger.
+- `er_endret` (`src/logic/batch/endring.rs`): 8 testskjeletter med `#[ignore]` til stubben er implementert. De dekker tom/tom, lik mengde i annen rekkefølge, ny deltakelse, nytt tidspunkt, forsvunnet, alt forsvunnet, første synk og samme ID to ganger i responsen.
+- Gjenstår (jobb og konsument): første synk publiserer, andre synk publiserer ikke, endret tidspunkt publiserer, alt borte gir tombstone, endret `arbeidssoeker_id` gir tombstone på gammel key, publiseringsfeil gir `FEILET` uten kontrollrader og med `arbeidssoeker_id` satt, periodeslutt gir tombstone, og periodeslutt under pågående synk venter på låsen.
 - Del aldri en statisk `PgPool` mellom flere `#[tokio::test]`.
 
 ## Todos (rekkefølge = commits, hver kan deployes)
@@ -299,11 +373,23 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
 8. `opprydding`: Utført.
 9. `metrikker`: Utført.
 10. `nais-config`: Utført.
-11. (Senere) `kafka-produksjon`: eget design.
+11. `kafka-produksjon`: pågår. Deloppgaver:
+    1. Fiks global tracing i tester: utført (OTEL fjernet fra testene).
+    2. Fjern responsbody fra `PawKeyGenClientError`: utført.
+    3. Masker fnr i `Debug` (`NorskIdent`, `TiltakshistorikkV1Request`): utført.
+    4. Migrasjon og DAO for `tiltak_deltakelse` og `arbeidssoekere.arbeidssoeker_id`: utført.
+    5. `TiltakshistorikkHendelse`, `kafka_key`, `kontrollrader` og `Deltakelse`-accessorer: utført. 🔴 `er_endret` er stub med testskjeletter.
+    6. `KafkaSender`, `HendelseSender` og `publiser_timeout`: utført, ikke testet mot ekte Kafka.
+    7. Gjenstår: koble flyten inn i steg 5. `KafkaSender` lages i `main.rs`, `TiltakshistorikkPublisher` erstattes, og `SynkFeil::ManglerArbeidssoekerId` og metrikkene `publisert`, `uendret` og `deltakelser_total` legges til. Jobbtester. 🔴 Transaksjonen rundt sendingen og R1.
+    8. Gjenstår: 🔴 tombstone i konsumenten ved periodeslutt, med test for kappløpet mot en pågående synk.
+    9. Gjenstår: oppdater denne fila når 7 og 8 er ferdige.
 
 ## Åpne punkter
 
-- `aktivert = true` under `[synk]` i `config/nais/app_config.toml`. Synk slås av med `false`.
+- `aktivert = false` under `[synk]` i `config/nais/app_config.toml`. Synk slås på med `true`.
+- Samme deltakelse-ID to ganger i responsen fra Mulighetsrommet bryter primærnøkkelen i `tiltak_deltakelse`. Kontrollradene må dedupliseres før `erstatt`.
+- Før publisering slås på i prod (utenfor dette repoet): deklarative ACL-er på topicet, retention og compaction-lag (`delete.retention.ms`) slik at tombstones og gamle verdier med fnr faktisk forsvinner, håndtering av adressebeskyttelse, og pgaudit. Read-ACL begrenses fordi topicet har fnr.
+- Mål minnebruken med producer (limit 32Mi).
 - `isReady` mangler sjekk av database og konsument (se Nais).
 - Konsumenttester mangler (se Teststrategi).
 - Dette er en betaversjon. Sikkerhetsgjennomgangen er utsatt og gjøres før prod.

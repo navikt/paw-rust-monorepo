@@ -13,3 +13,4 @@ batch_grace_time = "PT0S"
 request_grace_time = "PT0S"
 maks_feil_per_rad = 10
 maks_feil_per_kjoering = 10
+publiser_timeout = "PT10S"

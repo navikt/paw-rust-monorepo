@@ -1,10 +1,21 @@
 use crate::vo::Deltakelse;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TiltakshistorikkV1Request {
     pub identer: Vec<String>,
+}
+
+impl fmt::Debug for TiltakshistorikkV1Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "TiltakshistorikkV1Request {{ identer: {} stk }}",
+            self.identer.len()
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,6 +109,10 @@ mod tests {
         }))
         .unwrap();
 
+        assert!(
+            !format!("{:?}", response.historikk[0]).contains("01017012345"),
+            "Debug output must not contain the Norwegian identifier"
+        );
         assert_eq!(response.historikk.len(), 3);
         assert!(matches!(
             response.historikk[0],
@@ -118,6 +133,17 @@ mod tests {
         assert_eq!(serialized["historikk"][2]["type"], "TeamTiltakAvtale");
         let round_trip: TiltakshistorikkV1Response = serde_json::from_value(serialized).unwrap();
         assert_eq!(round_trip, response);
+    }
+
+    #[test]
+    fn request_debug_does_not_include_identifiers() {
+        let request = TiltakshistorikkV1Request {
+            identer: vec!["01017012345".to_string()],
+        };
+
+        let debug = format!("{request:?}");
+        assert!(!debug.contains("01017012345"));
+        assert!(debug.contains("identer: 1 stk"));
     }
 
     #[test]

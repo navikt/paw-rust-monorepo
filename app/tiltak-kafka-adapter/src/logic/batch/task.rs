@@ -13,7 +13,7 @@ where
         let config = jobb.config();
         if !config.aktivert {
             tracing::info!("Synkronisering av tiltakshistorikk er deaktivert");
-            return std::future::pending().await;
+            std::future::pending().await
         } else {
             tracing::info!("Synkronisering av tiltakshistorikk er aktiv");
             let mut interval = tokio::time::interval(config.task_interval);
