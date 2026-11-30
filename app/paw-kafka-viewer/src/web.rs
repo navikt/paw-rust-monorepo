@@ -9,7 +9,6 @@ use axum::{
     routing::get,
 };
 use futures::{StreamExt, stream};
-use maud::html;
 use serde::Deserialize;
 use tokio::sync::mpsc;
 
@@ -224,15 +223,14 @@ async fn trace_søk(
         .unwrap_or(&initial)
         .to_owned();
     let (tx, rx) = mpsc::channel(24);
+    let (treff_tx, mut treff_rx) = mpsc::channel(24);
     for topic in topics {
         let state = state.clone();
         let tx = tx.clone();
+        let treff_tx = treff_tx.clone();
         let trace_id = trace_id.clone();
         tokio::spawn(async move {
-            let heading = html! { h2 { (topic) } }.into_string();
-            if tx.send(heading).await.is_err() {
-                return;
-            }
+            let navn = topic.clone();
             let sok = Søk {
                 topic,
                 partisjon,
@@ -242,13 +240,29 @@ async fn trace_søk(
             };
             let mut events = start_sok(sok, state.kafka_config, state.avro, state.semaphore);
             while let Some(event) = events.recv().await {
-                let ferdig = matches!(event, Hendelse::Ferdig { .. });
-                if tx.send(vis::hendelse(event)).await.is_err() || ferdig {
+                let sendt = match event {
+                    Hendelse::Treff(record) => treff_tx.send(record).await.is_ok(),
+                    Hendelse::Ferdig { .. } => {
+                        let _ = tx.send(vis::status(&navn, event)).await;
+                        break;
+                    }
+                    annen => tx.send(vis::status(&navn, annen)).await.is_ok(),
+                };
+                if !sendt {
                     break;
                 }
             }
         });
     }
+    drop(treff_tx);
+    let samler_tx = tx.clone();
+    tokio::spawn(async move {
+        let mut records = Vec::new();
+        while let Some(record) = treff_rx.recv().await {
+            records.push(record);
+        }
+        let _ = samler_tx.send(vis::sortert_treff(records)).await;
+    });
     drop(tx);
     Ok(stream_response(prefix, rx))
 }

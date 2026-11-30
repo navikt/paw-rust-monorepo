@@ -37,6 +37,8 @@ pub struct Header {
 }
 
 pub struct RåRecord {
+    pub topic: String,
+    pub tidspunkt_ms: Option<i64>,
     pub offset: i64,
     pub partisjon: i32,
     pub tidspunkt: Option<String>,
@@ -136,6 +138,12 @@ pub fn start_sok(
                     }
                     treff += 1;
                     let record = RåRecord {
+                        topic: sok.topic.clone(),
+                        tidspunkt_ms: tidspunkt.as_deref().and_then(|t| {
+                            DateTime::parse_from_rfc3339(t)
+                                .ok()
+                                .map(|d| d.timestamp_millis())
+                        }),
                         offset,
                         partisjon,
                         tidspunkt,

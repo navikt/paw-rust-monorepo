@@ -10,6 +10,10 @@ label { display: inline-block; margin: .4rem 1rem .4rem 0; }
 input, select, button { font: inherit; padding: .3rem; }
 pre { overflow: auto; padding: 1rem; background: #f2f4f5; }
 .fremdrift { color: #425563; }
+details.treff { padding: .4rem 1rem; margin: .3rem 0; }
+summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+summary code { color: #425563; }
+.topic { font-weight: bold; }
 table { border-collapse: collapse; }
 th, td { padding: .25rem .75rem; border: 1px solid #9aa8b3; text-align: left; }
 "#;
@@ -97,8 +101,13 @@ pub fn treff(record: &RåRecord) -> String {
 
 fn record_html(record: &RåRecord) -> Markup {
     html! {
-        article class="treff" {
-            h3 { "Offset " (record.offset) }
+        details class="treff" {
+            summary {
+                span class="topic" { (record.topic) }
+                " · " (record.tidspunkt.as_deref().unwrap_or("ukjent"))
+                " · offset " (record.offset)
+                " · " code { (utdrag(&record.verdi)) }
+            }
             table {
                 tbody {
                     tr { th { "Partisjon" } td { (record.partisjon) } }
@@ -127,6 +136,23 @@ fn headere_html(headere: &[Header]) -> Markup {
     }
 }
 
+fn utdrag(verdi: &str) -> String {
+    let flat: String = verdi.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(120) {
+        Some((i, _)) => format!("{}…", &flat[..i]),
+        None => flat,
+    }
+}
+
+pub fn sortert_treff(mut records: Vec<RåRecord>) -> String {
+    records.sort_by_key(|r| (r.tidspunkt_ms, r.offset));
+    html! {
+        h2 { (records.len()) " treff, sortert på tidspunkt" }
+        @for record in &records { (record_html(record)) }
+    }
+    .into_string()
+}
+
 pub fn hendelse(hendelse: Hendelse) -> String {
     match hendelse {
         Hendelse::Treff(record) => treff(&record),
@@ -144,4 +170,16 @@ pub fn hendelse(hendelse: Hendelse) -> String {
 
 pub fn sideslutt() -> &'static str {
     "</main></body></html>"
+}
+
+pub fn status(topic: &str, hendelse: Hendelse) -> String {
+    let tekst = match hendelse {
+        Hendelse::Fremdrift { offset, high } => format!("skannet til offset {offset} av {high}"),
+        Hendelse::Ferdig { skannet, treff } => {
+            format!("ferdig, skannet {skannet} meldinger, {treff} treff")
+        }
+        Hendelse::Feil => "Kafka-lesingen feilet".to_string(),
+        Hendelse::Treff(_) => return String::new(),
+    };
+    html! { p class="fremdrift" { (topic) ": " (tekst) } }.into_string()
 }
