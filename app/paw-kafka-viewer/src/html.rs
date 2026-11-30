@@ -15,7 +15,7 @@ pub const CSS: &str = r#"
     --flate: light-dark(#f1f3f5, #30353b);
     --aktiv: light-dark(#0063c1, #9ecbff);
 }
-body { max-width: 72rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; background: var(--bakgrunn); color: var(--tekst); }
+body { margin: 1rem 1.5rem; font: 1rem/1.5 system-ui, sans-serif; background: var(--bakgrunn); color: var(--tekst); }
 a { color: var(--aktiv); }
 form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding: 1rem; margin: 1rem 0; }
 form.tema { border: none; padding: 0; margin: 0 0 1rem; }
@@ -29,6 +29,7 @@ pre { overflow: auto; padding: 1rem; background: var(--flate); }
 .oppsummering { font-weight: bold; }
 details.treff { padding: .4rem 1rem; margin: .3rem 0; }
 summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skjemaer { display: grid; grid-template-columns: repeat(auto-fit, minmax(36rem, 1fr)); gap: 0 1rem; }
 summary code { color: var(--dempet); }
 .topic { font-weight: bold; }
 table { border-collapse: collapse; }
@@ -119,52 +120,54 @@ pub fn startside(
             body {
                 h1 { "Kafka-viewer" }
                 (temavelger(tema))
-                form method="post" action="/les" {
-                    h2 { "Søk i én partisjon" }
-                    label for="topic" { "Topic" }
-                    select id="topic" name="topic" {
-                        @for option in topics {
-                            option value=(option) selected[option == topic] { (option) }
-                        }
-                    }
-                    label for="partisjon" { "Partisjon" }
-                    input id="partisjon" name="partisjon" type="number" value=(partisjon) required;
-                    label for="fra_offset" { "Fra offset" }
-                    input id="fra_offset" name="fra_offset" type="number" value=(fra_offset) required;
-                    label for="maks_treff" { "Maks treff" }
-                    input id="maks_treff" name="maks_treff" type="number" value=(maks_treff) required;
-                    label for="modus" { "Modus" }
-                    select id="modus" name="modus" {
-                        option value="antall" selected[p.modus == "antall"] { "Alle meldinger" }
-                        option value="trace" selected[p.modus == "trace"] { "Trace-id" }
-                        option value="regex" selected[p.modus == "regex"] { "Regex på body" }
-                    }
-                    label for="trace_id" { "Trace-id" }
-                    input id="trace_id" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id);
-                    label for="regex" { "Regex" }
-                    input id="regex" name="regex" value=(regex);
-                    button type="submit" { "Les" }
-                }
-                form method="get" action="/trace" {
-                    h2 { "Søk i flere topics etter trace-id" }
-                    label for="trace_id_topics" { "Trace-id" }
-                    input id="trace_id_topics" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id) required;
-                    label for="trace_partisjon" { "Partisjon" }
-                    input id="trace_partisjon" name="partisjon" type="number" value=(partisjon) required;
-                    label for="trace_offset" { "Fra offset" }
-                    input id="trace_offset" name="fra_offset" type="number" value=(fra_offset) required;
-                    label for="trace_max" { "Maks treff per topic" }
-                    input id="trace_max" name="maks_treff" type="number" value=(maks_treff) required;
-                    fieldset {
-                        legend { "Topics" }
-                        @for option in topics {
-                            label {
-                                input type="checkbox" name="topic" value=(option) checked[valgte.contains(option)];
-                                (option)
+                div class="skjemaer" {
+                    form method="post" action="/les" {
+                        h2 { "Søk i én partisjon" }
+                        label for="topic" { "Topic" }
+                        select id="topic" name="topic" {
+                            @for option in topics {
+                                option value=(option) selected[option == topic] { (option) }
                             }
                         }
+                        label for="partisjon" { "Partisjon" }
+                        input id="partisjon" name="partisjon" type="number" value=(partisjon) required;
+                        label for="fra_offset" { "Fra offset" }
+                        input id="fra_offset" name="fra_offset" type="number" value=(fra_offset) required;
+                        label for="maks_treff" { "Maks treff" }
+                        input id="maks_treff" name="maks_treff" type="number" value=(maks_treff) required;
+                        label for="modus" { "Modus" }
+                        select id="modus" name="modus" {
+                            option value="antall" selected[p.modus == "antall"] { "Alle meldinger" }
+                            option value="trace" selected[p.modus == "trace"] { "Trace-id" }
+                            option value="regex" selected[p.modus == "regex"] { "Regex på body" }
+                        }
+                        label for="trace_id" { "Trace-id" }
+                        input id="trace_id" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id);
+                        label for="regex" { "Regex" }
+                        input id="regex" name="regex" value=(regex);
+                        button type="submit" { "Les" }
                     }
-                    button type="submit" { "Søk i topics" }
+                    form method="get" action="/trace" {
+                        h2 { "Søk i flere topics etter trace-id" }
+                        label for="trace_id_topics" { "Trace-id" }
+                        input id="trace_id_topics" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id) required;
+                        label for="trace_partisjon" { "Partisjon" }
+                        input id="trace_partisjon" name="partisjon" type="number" value=(partisjon) required;
+                        label for="trace_offset" { "Fra offset" }
+                        input id="trace_offset" name="fra_offset" type="number" value=(fra_offset) required;
+                        label for="trace_max" { "Maks treff per topic" }
+                        input id="trace_max" name="maks_treff" type="number" value=(maks_treff) required;
+                        fieldset {
+                            legend { "Topics" }
+                            @for option in topics {
+                                label {
+                                    input type="checkbox" name="topic" value=(option) checked[valgte.contains(option)];
+                                    (option)
+                                }
+                            }
+                        }
+                        button type="submit" { "Søk i topics" }
+                    }
                 }
                 @if let Some(avbryt) = avbryt {
                     p { a href=(avbryt) { "Avbryt" } }
@@ -219,7 +222,7 @@ fn headere_html(headere: &[Header]) -> Markup {
 
 fn utdrag(verdi: &str) -> String {
     let flat: String = verdi.split_whitespace().collect::<Vec<_>>().join(" ");
-    match flat.char_indices().nth(120) {
+    match flat.char_indices().nth(2000) {
         Some((i, _)) => format!("{}…", &flat[..i]),
         None => flat,
     }
