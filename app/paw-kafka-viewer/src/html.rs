@@ -18,8 +18,16 @@ pub const CSS: &str = r#"
 body { margin: 1rem 1.5rem; font: 1rem/1.5 system-ui, sans-serif; background: var(--bakgrunn); color: var(--tekst); }
 a { color: var(--aktiv); }
 form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding: 1rem; margin: 1rem 0; }
-form.tema { border: none; padding: 0; margin: 0 0 1rem; }
-form.tema fieldset { border: none; padding: 0; margin: 0; display: flex; gap: .5rem; align-items: center; }
+.tema { float: right; margin: 0; padding: 0; border: 0; font-size: .875rem; }
+.tema fieldset { border: 0; padding: 0; margin: 0; }
+.tema legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tema label { margin: 0 0 0 .5rem; cursor: pointer; }
+.tema button { margin-left: .5rem; font: inherit; padding: 0 .3rem; }
+.js .tema button { display: none; }
+.sok fieldset { border: 1px solid var(--kantlinje); margin: .5rem 0; }
+.felt-trace, .felt-regex { display: none; }
+.sok:has(input[name="modus"][value="trace"]:checked) .felt-trace { display: inline-block; }
+.sok:has(input[name="modus"][value="regex"]:checked) .felt-regex { display: inline-block; }
 label { display: inline-block; margin: .4rem 1rem .4rem 0; }
 input, select, button { font: inherit; padding: .3rem; }
 pre { overflow: auto; padding: 1rem; background: var(--flate); }
@@ -29,7 +37,6 @@ pre { overflow: auto; padding: 1rem; background: var(--flate); }
 .oppsummering { font-weight: bold; }
 details.treff { padding: .4rem 1rem; margin: .3rem 0; }
 summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.skjemaer { display: grid; grid-template-columns: repeat(auto-fit, minmax(36rem, 1fr)); gap: 0 1rem; }
 summary code { color: var(--dempet); }
 .topic { font-weight: bold; }
 table { border-collapse: collapse; }
@@ -87,27 +94,24 @@ fn temavelger(valgt: Tema) -> Markup {
                         " " (tema.navn())
                     }
                 }
-                button type="submit" { "Bytt tema" }
+                button type="submit" { "Bytt" }
             }
         }
     }
 }
 
-pub fn startside(
-    topics: &[String],
-    p: &Søkeparam,
-    valgte: &[String],
-    avbryt: Option<&str>,
-    tema: Tema,
-) -> String {
-    let (topic, partisjon, fra_offset, maks_treff, trace_id, regex) = (
-        &p.topic,
-        &p.partisjon,
-        &p.fra_offset,
-        &p.maks_treff,
-        &p.trace_id,
-        &p.regex,
-    );
+const MODUSER: [(&str, &str); 3] = [
+    ("antall", "Alle meldinger"),
+    ("trace", "Trace-id"),
+    ("regex", "Regex på body"),
+];
+
+pub const TEMA_JS: &str = r#"document.documentElement.classList.add("js");
+const temaskjema = document.querySelector("form.tema");
+temaskjema?.addEventListener("change", () => temaskjema.requestSubmit());
+"#;
+
+pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
     html! {
         (DOCTYPE)
         html lang="nb" data-tema=(tema.as_str()) {
@@ -116,71 +120,44 @@ pub fn startside(
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { "Kafka-viewer" }
                 link rel="stylesheet" href="/static/app.css";
+                script src="/static/tema.js" defer {}
             }
             body {
-                h1 { "Kafka-viewer" }
                 (temavelger(tema))
-                div class="skjemaer" {
-                    form method="post" action="/les" {
-                        h2 { "Søk i én partisjon" }
-                        label for="topic" { "Topic" }
-                        select id="topic" name="topic" {
-                            @for option in topics {
-                                option value=(option) selected[option == topic] { (option) }
+                h1 { "Kafka-viewer" }
+                form.sok method="post" action="/sok" {
+                    fieldset {
+                        legend { "Topics" }
+                        @for option in topics {
+                            label {
+                                input type="checkbox" name="topic" value=(option) checked[p.topics.contains(option)];
+                                " " (option)
                             }
                         }
-                        label for="partisjon" { "Partisjon" }
-                        input id="partisjon" name="partisjon" type="number" value=(partisjon) required;
-                        label for="fra_offset" { "Fra offset" }
-                        input id="fra_offset" name="fra_offset" type="number" value=(fra_offset) required;
-                        label for="maks_treff" { "Maks treff" }
-                        input id="maks_treff" name="maks_treff" type="number" value=(maks_treff) required;
-                        label for="modus" { "Modus" }
-                        select id="modus" name="modus" {
-                            option value="antall" selected[p.modus == "antall"] { "Alle meldinger" }
-                            option value="trace" selected[p.modus == "trace"] { "Trace-id" }
-                            option value="regex" selected[p.modus == "regex"] { "Regex på body" }
-                        }
-                        label for="trace_id" { "Trace-id" }
-                        input id="trace_id" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id);
-                        label for="regex" { "Regex" }
-                        input id="regex" name="regex" value=(regex);
-                        button type="submit" { "Les" }
                     }
-                    form method="get" action="/trace" {
-                        h2 { "Søk i flere topics etter trace-id" }
-                        label for="trace_id_topics" { "Trace-id" }
-                        input id="trace_id_topics" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id) required;
-                        label for="trace_partisjon" { "Partisjon" }
-                        input id="trace_partisjon" name="partisjon" type="number" value=(partisjon) required;
-                        label for="trace_offset" { "Fra offset" }
-                        input id="trace_offset" name="fra_offset" type="number" value=(fra_offset) required;
-                        label for="trace_max" { "Maks treff per topic" }
-                        input id="trace_max" name="maks_treff" type="number" value=(maks_treff) required;
-                        fieldset {
-                            legend { "Topics" }
-                            @for option in topics {
-                                label {
-                                    input type="checkbox" name="topic" value=(option) checked[valgte.contains(option)];
-                                    (option)
-                                }
+                    label { "Partisjon " input name="partisjon" type="number" min="0" value=(p.partisjon) required; }
+                    label { "Fra offset " input name="fra_offset" type="number" min="0" value=(p.fra_offset) required; }
+                    label { "Maks treff per topic " input name="maks_treff" type="number" min="1" value=(p.maks_treff) required; }
+                    fieldset.modus {
+                        legend { "Modus" }
+                        @for (verdi, navn) in MODUSER {
+                            label {
+                                input type="radio" name="modus" value=(verdi) checked[p.modus == verdi];
+                                " " (navn)
                             }
                         }
-                        button type="submit" { "Søk i topics" }
                     }
-                }
-                @if let Some(avbryt) = avbryt {
-                    p { a href=(avbryt) { "Avbryt" } }
+                    label.felt-trace { "Trace-id " input name="trace_id" pattern="[0-9a-f]{32}" size="34" value=(p.trace_id); }
+                    label.felt-regex { "Regex " input name="regex" maxlength="1000" size="40" value=(p.regex); }
+                    button type="submit" { "Søk" }
+                    " "
+                    button type="submit" formaction="/" formnovalidate { "Avbryt" }
                 }
                 main id="resultater" {}
             }
         }
     }
     .into_string()
-}
-
-pub fn treff(record: &RåRecord) -> String {
-    record_html(record).into_string()
 }
 
 fn record_html(record: &RåRecord) -> Markup {
