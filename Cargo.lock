@@ -3175,6 +3175,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "paw-kafka-viewer"
+version = "0.1.0"
+dependencies = [
+ "apache-avro",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "futures",
+ "maud",
+ "oauth2",
+ "paw_kafka",
+ "paw_oauth2_resource_server",
+ "paw_observability",
+ "paw_rust_base",
+ "rdkafka",
+ "regex",
+ "reqwest 0.13.5",
+ "schema_registry_converter",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "tower-http 0.7.1",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "paw_avro_datum_serde"
 version = "0.1.0"
 dependencies = [

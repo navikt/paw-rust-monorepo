@@ -1,0 +1,147 @@
+use maud::{DOCTYPE, Markup, html};
+
+use crate::kafka_les::{Header, Hendelse, RåRecord};
+use crate::web::Søkeparam;
+
+pub const CSS: &str = r#"
+body { max-width: 72rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 sans-serif; color: #17212b; }
+form, .treff { border: 1px solid #9aa8b3; border-radius: .3rem; padding: 1rem; margin: 1rem 0; }
+label { display: inline-block; margin: .4rem 1rem .4rem 0; }
+input, select, button { font: inherit; padding: .3rem; }
+pre { overflow: auto; padding: 1rem; background: #f2f4f5; }
+.fremdrift { color: #425563; }
+table { border-collapse: collapse; }
+th, td { padding: .25rem .75rem; border: 1px solid #9aa8b3; text-align: left; }
+"#;
+
+pub fn startside(topics: &[String], p: &Søkeparam, aktivt_søk: bool) -> String {
+    let (topic, partisjon, fra_offset, maks_treff, trace_id, regex) = (
+        &p.topic,
+        &p.partisjon,
+        &p.fra_offset,
+        &p.maks_treff,
+        &p.trace_id,
+        &p.regex,
+    );
+    html! {
+        (DOCTYPE)
+        html lang="nb" {
+            head {
+                meta charset="utf-8";
+                meta name="viewport" content="width=device-width, initial-scale=1";
+                title { "Kafka-viewer" }
+                link rel="stylesheet" href="/static/app.css";
+            }
+            body {
+                h1 { "Kafka-viewer" }
+                form method="post" action="/les" {
+                    h2 { "Søk i én partisjon" }
+                    label for="topic" { "Topic" }
+                    select id="topic" name="topic" {
+                        @for option in topics {
+                            option value=(option) selected[option == topic] { (option) }
+                        }
+                    }
+                    label for="partisjon" { "Partisjon" }
+                    input id="partisjon" name="partisjon" type="number" value=(partisjon) required;
+                    label for="fra_offset" { "Fra offset" }
+                    input id="fra_offset" name="fra_offset" type="number" value=(fra_offset) required;
+                    label for="maks_treff" { "Maks treff" }
+                    input id="maks_treff" name="maks_treff" type="number" value=(maks_treff) required;
+                    label for="modus" { "Modus" }
+                    select id="modus" name="modus" {
+                        option value="antall" { "Alle meldinger" }
+                        option value="trace" { "Trace-id" }
+                        option value="regex" { "Regex på body" }
+                    }
+                    label for="trace_id" { "Trace-id" }
+                    input id="trace_id" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id);
+                    label for="regex" { "Regex" }
+                    input id="regex" name="regex" value=(regex);
+                    button type="submit" { "Les" }
+                }
+                form method="get" action="/trace" {
+                    h2 { "Søk i flere topics etter trace-id" }
+                    label for="trace_id_topics" { "Trace-id" }
+                    input id="trace_id_topics" name="trace_id" pattern="[0-9a-f]{32}" required;
+                    label for="trace_partisjon" { "Partisjon" }
+                    input id="trace_partisjon" name="partisjon" type="number" value="0" required;
+                    label for="trace_offset" { "Fra offset" }
+                    input id="trace_offset" name="fra_offset" type="number" value="0" required;
+                    label for="trace_max" { "Maks treff per topic" }
+                    input id="trace_max" name="maks_treff" type="number" value="100" required;
+                    fieldset {
+                        legend { "Topics" }
+                        @for option in topics {
+                            label {
+                                input type="checkbox" name="topic" value=(option) checked[option == topic];
+                                (option)
+                            }
+                        }
+                    }
+                    button type="submit" { "Søk i topics" }
+                }
+                @if aktivt_søk {
+                    p { a href="/" { "Avbryt" } }
+                }
+                main id="resultater" {}
+            }
+        }
+    }
+    .into_string()
+}
+
+pub fn treff(record: &RåRecord) -> String {
+    record_html(record).into_string()
+}
+
+fn record_html(record: &RåRecord) -> Markup {
+    html! {
+        article class="treff" {
+            h3 { "Offset " (record.offset) }
+            table {
+                tbody {
+                    tr { th { "Partisjon" } td { (record.partisjon) } }
+                    tr { th { "Tidspunkt" } td { (record.tidspunkt.as_deref().unwrap_or("ukjent")) } }
+                }
+            }
+            h4 { "Headere" }
+            (headere_html(&record.headere))
+            h4 { "Key" }
+            pre { (record.nokkel) }
+            h4 { "Value" }
+            pre { (record.verdi) }
+        }
+    }
+}
+
+fn headere_html(headere: &[Header]) -> Markup {
+    html! {
+        table {
+            tbody {
+                @for header in headere {
+                    tr { th { (header.navn) } td { (header.verdi) } }
+                }
+            }
+        }
+    }
+}
+
+pub fn hendelse(hendelse: Hendelse) -> String {
+    match hendelse {
+        Hendelse::Treff(record) => treff(&record),
+        Hendelse::Fremdrift { offset, high } => html! {
+            p class="fremdrift" { "Skannet til offset " (offset) " av " (high) }
+        }
+        .into_string(),
+        Hendelse::Ferdig { skannet, treff } => html! {
+            p { "Ferdig. Skannet " (skannet) " meldinger, viste " (treff) " treff." }
+        }
+        .into_string(),
+        Hendelse::Feil => html! { p role="status" { "Kafka-lesingen feilet." } }.into_string(),
+    }
+}
+
+pub fn sideslutt() -> &'static str {
+    "</main></body></html>"
+}

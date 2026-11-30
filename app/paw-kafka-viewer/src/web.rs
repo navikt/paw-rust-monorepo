@@ -1,0 +1,347 @@
+use std::convert::Infallible;
+
+use axum::{
+    Form, Router,
+    body::Body,
+    extract::{Query, RawQuery, State},
+    http::{StatusCode, header},
+    response::{Html, Response},
+    routing::get,
+};
+use futures::{StreamExt, stream};
+use maud::html;
+use serde::Deserialize;
+use tokio::sync::mpsc;
+
+use crate::{
+    ViewerState, html as vis,
+    kafka_les::{Filter, Hendelse, Søk, start_sok},
+};
+
+pub fn routes(state: ViewerState) -> Router {
+    Router::new()
+        .route("/", get(forside))
+        .route("/les", get(vis_søk).post(les_søk))
+        .route("/trace", get(trace_søk))
+        .route("/static/app.css", get(css))
+        .with_state(state)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Søkeparam {
+    #[serde(default)]
+    pub topic: String,
+    #[serde(default)]
+    pub partisjon: String,
+    #[serde(default)]
+    pub fra_offset: String,
+    #[serde(default)]
+    pub maks_treff: String,
+    #[serde(default)]
+    pub modus: String,
+    #[serde(default)]
+    pub trace_id: String,
+    #[serde(default)]
+    pub regex: String,
+}
+
+impl Default for Søkeparam {
+    fn default() -> Self {
+        Self {
+            topic: String::new(),
+            partisjon: "0".into(),
+            fra_offset: "0".into(),
+            maks_treff: "100".into(),
+            modus: "antall".into(),
+            trace_id: String::new(),
+            regex: String::new(),
+        }
+    }
+}
+
+async fn forside(State(state): State<ViewerState>) -> Html<String> {
+    Html(vis::startside(
+        &state.gyldige_topics,
+        &Søkeparam {
+            topic: state.gyldige_topics.first().cloned().unwrap_or_default(),
+            ..Default::default()
+        },
+        false,
+    ))
+}
+
+async fn vis_søk(
+    State(state): State<ViewerState>,
+    Query(param): Query<Søkeparam>,
+) -> Html<String> {
+    Html(vis::startside(&state.gyldige_topics, &param, false))
+}
+
+async fn les_søk(
+    State(state): State<ViewerState>,
+    Form(param): Form<Søkeparam>,
+) -> Result<Response, StatusCode> {
+    let sok = til_sok(&state.gyldige_topics, &param)?;
+    let initial = vis::startside(&state.gyldige_topics, &param, true);
+    let prefix = initial
+        .strip_suffix("</main></body></html>")
+        .unwrap_or(&initial)
+        .to_owned();
+    let mut events = start_sok(
+        sok,
+        state.kafka_config.clone(),
+        state.avro.clone(),
+        state.semaphore.clone(),
+    );
+    let (tx, rx) = mpsc::channel(24);
+    tokio::spawn(async move {
+        while let Some(event) = events.recv().await {
+            let ferdig = matches!(event, Hendelse::Ferdig { .. });
+            if tx.send(vis::hendelse(event)).await.is_err() || ferdig {
+                break;
+            }
+        }
+    });
+    Ok(stream_response(prefix, rx))
+}
+
+const MAKS_REGEX_LENGDE: usize = 1000;
+const REGEX_STØRRELSE: usize = 1 << 20;
+
+fn sjekk_topic(gyldige: &[String], topic: &str) -> Result<(), StatusCode> {
+    gyldige
+        .iter()
+        .any(|t| t == topic)
+        .then_some(())
+        .ok_or(StatusCode::BAD_REQUEST)
+}
+
+fn sjekk_trace_id(trace_id: &str) -> Result<(), StatusCode> {
+    (trace_id.len() == 32
+        && trace_id
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some(())
+    .ok_or(StatusCode::BAD_REQUEST)
+}
+
+fn sjekk_tall(partisjon: i32, fra_offset: i64, maks_treff: usize) -> Result<(), StatusCode> {
+    (partisjon >= 0 && fra_offset >= 0 && maks_treff > 0)
+        .then_some(())
+        .ok_or(StatusCode::BAD_REQUEST)
+}
+
+fn bygg_regex(mønster: &str) -> Result<regex::Regex, StatusCode> {
+    if mønster.is_empty() || mønster.len() > MAKS_REGEX_LENGDE {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    regex::RegexBuilder::new(mønster)
+        .size_limit(REGEX_STØRRELSE)
+        .dfa_size_limit(REGEX_STØRRELSE)
+        .build()
+        .map_err(|_| StatusCode::BAD_REQUEST)
+}
+
+fn til_sok(gyldige: &[String], param: &Søkeparam) -> Result<Søk, StatusCode> {
+    sjekk_topic(gyldige, &param.topic)?;
+    let partisjon = param
+        .partisjon
+        .parse()
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let fra_offset = param
+        .fra_offset
+        .parse()
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let maks_treff = param
+        .maks_treff
+        .parse()
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let filter = match param.modus.as_str() {
+        "antall" => Filter::Alle,
+        "trace" => {
+            sjekk_trace_id(&param.trace_id)?;
+            Filter::TraceId(param.trace_id.clone())
+        }
+        "regex" => Filter::Regex(bygg_regex(&param.regex)?),
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
+    sjekk_tall(partisjon, fra_offset, maks_treff)?;
+    Ok(Søk {
+        topic: param.topic.clone(),
+        partisjon,
+        fra_offset,
+        maks_treff,
+        filter,
+    })
+}
+
+async fn trace_søk(
+    State(state): State<ViewerState>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, StatusCode> {
+    let pairs = decode_query(query.as_deref().unwrap_or(""))?;
+    let trace_id = query_value(&pairs, "trace_id").unwrap_or_default();
+    let partisjon: i32 = query_value(&pairs, "partisjon")
+        .unwrap_or_else(|| "0".into())
+        .parse()
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let fra_offset: i64 = query_value(&pairs, "fra_offset")
+        .unwrap_or_else(|| "0".into())
+        .parse()
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let maks_treff: usize = query_value(&pairs, "maks_treff")
+        .unwrap_or_else(|| "100".into())
+        .parse()
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let topics: Vec<String> = pairs
+        .iter()
+        .filter(|(key, _)| key == "topic")
+        .map(|(_, value)| value.clone())
+        .collect();
+    sjekk_trace_id(&trace_id)?;
+    sjekk_tall(partisjon, fra_offset, maks_treff)?;
+    if topics.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    for topic in &topics {
+        sjekk_topic(&state.gyldige_topics, topic)?;
+    }
+    let initial = vis::startside(
+        &state.gyldige_topics,
+        &Søkeparam {
+            topic: topics[0].clone(),
+            partisjon: partisjon.to_string(),
+            fra_offset: fra_offset.to_string(),
+            maks_treff: maks_treff.to_string(),
+            modus: "trace".into(),
+            trace_id: trace_id.clone(),
+            regex: String::new(),
+        },
+        true,
+    );
+    let prefix = initial
+        .strip_suffix("</main></body></html>")
+        .unwrap_or(&initial)
+        .to_owned();
+    let (tx, rx) = mpsc::channel(24);
+    for topic in topics {
+        let state = state.clone();
+        let tx = tx.clone();
+        let trace_id = trace_id.clone();
+        tokio::spawn(async move {
+            let heading = html! { h2 { (topic) } }.into_string();
+            if tx.send(heading).await.is_err() {
+                return;
+            }
+            let sok = Søk {
+                topic,
+                partisjon,
+                fra_offset,
+                maks_treff,
+                filter: Filter::TraceId(trace_id),
+            };
+            let mut events = start_sok(sok, state.kafka_config, state.avro, state.semaphore);
+            while let Some(event) = events.recv().await {
+                let ferdig = matches!(event, Hendelse::Ferdig { .. });
+                if tx.send(vis::hendelse(event)).await.is_err() || ferdig {
+                    break;
+                }
+            }
+        });
+    }
+    drop(tx);
+    Ok(stream_response(prefix, rx))
+}
+
+fn stream_response(prefix: String, events: mpsc::Receiver<String>) -> Response {
+    let stream = stream::once(async move { Ok::<_, Infallible>(prefix) }).chain(stream::unfold(
+        (events, false),
+        |(mut receiver, done)| async move {
+            if done {
+                return None;
+            }
+            match receiver.recv().await {
+                Some(fragment) => Some((Ok::<_, Infallible>(fragment), (receiver, false))),
+                None => Some((Ok(vis::sideslutt().into()), (receiver, true))),
+            }
+        },
+    ));
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .body(Body::from_stream(stream))
+        .expect("gyldig HTML-respons")
+}
+
+async fn css() -> impl axum::response::IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        vis::CSS,
+    )
+}
+
+fn decode_query(query: &str) -> Result<Vec<(String, String)>, StatusCode> {
+    query
+        .split('&')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let (key, value) = part.split_once('=').unwrap_or((part, ""));
+            Ok((url_decode(key)?, url_decode(value)?))
+        })
+        .collect()
+}
+
+fn url_decode(value: &str) -> Result<String, StatusCode> {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                decoded.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let high = hex(bytes[index + 1]).ok_or(StatusCode::BAD_REQUEST)?;
+                let low = hex(bytes[index + 2]).ok_or(StatusCode::BAD_REQUEST)?;
+                decoded.push((high << 4) | low);
+                index += 3;
+            }
+            b'%' => return Err(StatusCode::BAD_REQUEST),
+            byte => {
+                decoded.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(decoded).map_err(|_| StatusCode::BAD_REQUEST)
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn query_value(pairs: &[(String, String)], name: &str) -> Option<String> {
+    pairs
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn avviser_ugyldig_input() {
+        let gyldige = vec!["paw.a-v1".to_string()];
+        assert!(sjekk_topic(&gyldige, "paw.b-v1").is_err());
+        assert!(sjekk_trace_id("ABCDEF0123456789abcdef0123456789").is_err());
+        assert!(sjekk_trace_id("abcdef0123456789abcdef0123456789").is_ok());
+        assert!(bygg_regex(&"a".repeat(1001)).is_err());
+    }
+}

@@ -1,0 +1,9 @@
+hwm_version = 1
+brokers = "localhost:9092"
+group_id_prefix = "paw-kafka-viewer"
+fetch_max_bytes = 1048576
+max_partition_fetch_bytes = 1048576
+receive_message_max_bytes = 1500000
+queued_max_messages_kbytes = 4096
+partition_queue_min_size = 1000
+fetch_queue_backoff_ms = 10

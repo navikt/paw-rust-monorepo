@@ -39,6 +39,7 @@ members = [
     "app/arbeidssoekerregisteret-internkontroll",
     "app/tilgangskontroll-v2",
     "app/tiltak-kafka-adapter",
+    "app/paw-kafka-viewer",
     "test/test_data_generator",
     "test/schema_registry_mock",
     "test/token_client_stub",
@@ -100,6 +101,7 @@ graphql_client = { version = "0.16.0", features = ["reqwest-rustls"] }
 mockito = { version = "1.7" }
 schema_registry_converter = { version = "5", default-features = false, features = ["avro", "futures", "rustls_tls"] }
 apache-avro = "0.22"
+regex = "1"
 strum = { version = "0.28", features = ["derive"] }
 serde_with = { version = "3", features = ["chrono"] }
 utoipa-swagger-ui = { version = "10.0", features = ["axum"] }

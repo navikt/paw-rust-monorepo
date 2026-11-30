@@ -1,0 +1,2 @@
+# Topics i tillegg til paw_kafka::topics::Topic, f.eks. ["paw.noe-v1"]
+ekstra_topics = []

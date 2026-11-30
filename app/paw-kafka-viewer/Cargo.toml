@@ -1,0 +1,34 @@
+[package]
+name = "paw-kafka-viewer"
+version = "0.1.0"
+edition.workspace = true
+
+[features]
+default = ["nais"]
+nais = []
+local = []
+
+[dependencies]
+paw_observability = { path = "../../lib/paw_observability" }
+paw_rust_base = { path = "../../lib/paw_rust_base" }
+paw_kafka = { path = "../../lib/paw_kafka" }
+paw_oauth2_resource_server = { path = "../../lib/paw_oauth2_resource_server" }
+oauth2 = { path = "../../domain/oauth2" }
+schema_registry_converter = { workspace = true }
+apache-avro = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+rdkafka = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
+axum = { workspace = true }
+maud = { workspace = true }
+reqwest = { workspace = true }
+tower-http = { workspace = true, features = ["set-header"] }
+regex = { workspace = true }
+futures = { workspace = true }
