@@ -62,9 +62,9 @@ pub fn startside(
                     input id="maks_treff" name="maks_treff" type="number" value=(maks_treff) required;
                     label for="modus" { "Modus" }
                     select id="modus" name="modus" {
-                        option value="antall" { "Alle meldinger" }
-                        option value="trace" { "Trace-id" }
-                        option value="regex" { "Regex på body" }
+                        option value="antall" selected[p.modus == "antall"] { "Alle meldinger" }
+                        option value="trace" selected[p.modus == "trace"] { "Trace-id" }
+                        option value="regex" selected[p.modus == "regex"] { "Regex på body" }
                     }
                     label for="trace_id" { "Trace-id" }
                     input id="trace_id" name="trace_id" pattern="[0-9a-f]{32}" value=(trace_id);
