@@ -12,6 +12,7 @@ pre { overflow: auto; padding: 1rem; background: #f2f4f5; }
 .fremdrift { color: #425563; display: flex; gap: 1rem; align-items: center; margin: .2rem 0; }
 .fremdrift .topic { min-width: 24rem; }
 .fremdrift progress { flex: 1; }
+.oppsummering { font-weight: bold; }
 details.treff { padding: .4rem 1rem; margin: .3rem 0; }
 summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 summary code { color: #425563; }
@@ -154,8 +155,18 @@ fn utdrag(verdi: &str) -> String {
 pub fn sortert_treff(mut records: Vec<RåRecord>) -> String {
     records.sort_by_key(|r| (r.tidspunkt_ms, r.offset));
     html! {
-        h2 { (records.len()) " treff, sortert på tidspunkt" }
+        h2 { "Treff sortert på tidspunkt" }
         @for record in &records { (record_html(record)) }
+    }
+    .into_string()
+}
+
+pub fn oppsummering(tid: std::time::Duration, skannet: u64, treff: u64) -> String {
+    let sekunder = format!("{:.1}", tid.as_secs_f64()).replace('.', ",");
+    html! {
+        p class="oppsummering" {
+            "Ferdig på " (sekunder) " s. Skannet " (skannet) " meldinger, " (treff) " treff."
+        }
     }
     .into_string()
 }

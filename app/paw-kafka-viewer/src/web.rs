@@ -1,4 +1,9 @@
 use std::convert::Infallible;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+use std::time::Instant;
 
 use axum::{
     Form, Router,
@@ -115,11 +120,16 @@ async fn les_søk(
         state.semaphore.clone(),
     );
     let (tx, rx) = mpsc::channel(24);
+    let start = Instant::now();
     tokio::spawn(async move {
         while let Some(event) = events.recv().await {
             let ferdig = matches!(event, Hendelse::Ferdig { .. });
             let html = match event {
                 Hendelse::Treff(record) => vis::treff(&record),
+                Hendelse::Ferdig { skannet, treff } => {
+                    vis::oppsummering(start.elapsed(), skannet, treff as u64)
+                        + &vis::status(0, &topic, fra, Hendelse::Ferdig { skannet, treff })
+                }
                 annen => vis::status(0, &topic, fra, annen),
             };
             if tx.send(html).await.is_err() || ferdig {
@@ -251,7 +261,10 @@ async fn trace_søk(
         .to_owned();
     let (tx, rx) = mpsc::channel(24);
     let (treff_tx, mut treff_rx) = mpsc::channel(24);
+    let start = Instant::now();
+    let totalt_skannet = Arc::new(AtomicU64::new(0));
     for (indeks, topic) in topics.into_iter().enumerate() {
+        let totalt_skannet = totalt_skannet.clone();
         let state = state.clone();
         let tx = tx.clone();
         let treff_tx = treff_tx.clone();
@@ -269,7 +282,8 @@ async fn trace_søk(
             while let Some(event) = events.recv().await {
                 let sendt = match event {
                     Hendelse::Treff(record) => treff_tx.send(record).await.is_ok(),
-                    Hendelse::Ferdig { .. } => {
+                    Hendelse::Ferdig { skannet, .. } => {
+                        totalt_skannet.fetch_add(skannet, Ordering::Relaxed);
                         let _ = tx.send(vis::status(indeks, &navn, fra_offset, event)).await;
                         break;
                     }
@@ -291,7 +305,11 @@ async fn trace_søk(
         while let Some(record) = treff_rx.recv().await {
             records.push(record);
         }
-        let _ = samler_tx.send(vis::sortert_treff(records)).await;
+        let skannet = totalt_skannet.load(Ordering::Relaxed);
+        let oppsummering = vis::oppsummering(start.elapsed(), skannet, records.len() as u64);
+        let _ = samler_tx
+            .send(oppsummering + &vis::sortert_treff(records))
+            .await;
     });
     drop(tx);
     Ok(stream_response(prefix, rx))
