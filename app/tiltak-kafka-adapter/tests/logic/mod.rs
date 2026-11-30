@@ -1,1 +1,1 @@
-mod arbeidssoeker_service;
+mod tiltak_synk_service;

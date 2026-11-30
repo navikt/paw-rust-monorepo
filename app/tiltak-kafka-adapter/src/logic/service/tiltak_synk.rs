@@ -1,4 +1,5 @@
-use crate::config::SynkConfig;
+use crate::config::AppConfig;
+use crate::logic::batch::process::{BatchOutcome, BatchProcessor};
 use crate::model::dao::tiltak_synk::{self, Betingelse};
 use crate::model::status::SynkStatus;
 use sqlx::PgPool;
@@ -12,13 +13,13 @@ pub struct Gjenoppretting {
     pub hengende_aktive: u64,
 }
 
-pub struct ArbeidssoekerService {
+pub struct TiltakSynkService {
     pg_pool: PgPool,
-    config: SynkConfig,
+    config: Arc<AppConfig>,
 }
 
-impl ArbeidssoekerService {
-    pub fn new(pg_pool: PgPool, config: SynkConfig) -> Arc<Self> {
+impl TiltakSynkService {
+    pub fn new(pg_pool: PgPool, config: Arc<AppConfig>) -> Arc<Self> {
         Arc::new(Self { pg_pool, config })
     }
 
@@ -32,13 +33,13 @@ impl ArbeidssoekerService {
 
     #[tracing::instrument(skip_all)]
     pub async fn prosesser_feilede(&self) -> anyhow::Result<Gjenoppretting> {
-        let grense = self.config.synk_interval_grensed()?;
+        let grense = self.config.synk.synk_interval_grensed()?;
         let mut tx = self.pg_pool.begin().await?;
         let avbrutt = tiltak_synk::update_status(
             &mut tx,
             &SynkStatus::Feilet,
             &SynkStatus::Avbrutt,
-            &Betingelse::AntallFeilMinst(self.config.maks_feil_per_rad),
+            &Betingelse::AntallFeilMinst(self.config.synk.maks_feil_per_rad),
             false,
         )
         .await?;
@@ -46,7 +47,7 @@ impl ArbeidssoekerService {
             &mut tx,
             &SynkStatus::Feilet,
             &SynkStatus::Venter,
-            &Betingelse::AntallFeilUnder(self.config.maks_feil_per_rad),
+            &Betingelse::AntallFeilUnder(self.config.synk.maks_feil_per_rad),
             false,
         )
         .await?;
@@ -77,7 +78,7 @@ impl ArbeidssoekerService {
     }
 
     async fn prosesser_for_status(&self, status: SynkStatus) -> anyhow::Result<u64> {
-        let grense = self.config.synk_interval_grensed()?;
+        let grense = self.config.synk.synk_interval_grensed()?;
         let mut tx = self.pg_pool.begin().await?;
         let antall = tiltak_synk::update_status(
             &mut tx,
@@ -91,26 +92,25 @@ impl ArbeidssoekerService {
         Ok(antall)
     }
 
-    pub async fn sett_ferdig(&self, periode_id: &Uuid, synk_id: &Uuid) -> anyhow::Result<u64> {
-        self.sett_resultat(periode_id, synk_id, SynkStatus::Ferdig)
-            .await
-    }
-
-    pub async fn sett_feilet(&self, periode_id: &Uuid, synk_id: &Uuid) -> anyhow::Result<u64> {
-        self.sett_resultat(periode_id, synk_id, SynkStatus::Feilet)
-            .await
-    }
-
-    async fn sett_resultat(
+    #[tracing::instrument(skip_all)]
+    pub async fn prosesser_ventende(
         &self,
-        periode_id: &Uuid,
         synk_id: &Uuid,
-        status: SynkStatus,
-    ) -> anyhow::Result<u64> {
-        let mut tx = self.pg_pool.begin().await?;
-        let antall = tiltak_synk::update_resultat(&mut tx, periode_id, synk_id, &status).await?;
-        tx.commit().await?;
-        Ok(antall)
+        processor: &mut (impl BatchProcessor + Send),
+    ) -> anyhow::Result<BatchOutcome> {
+        loop {
+            let mut tx = self.pg_pool.begin().await?;
+            let rows =
+                tiltak_synk::select_batch(&mut tx, synk_id, self.config.synk.batch_size).await?;
+            tx.commit().await?;
+
+            if rows.is_empty() {
+                return Ok(BatchOutcome::IngenVentende);
+            }
+            if processor.process(synk_id, rows).await.is_break() {
+                return Ok(BatchOutcome::Stoppet);
+            }
+        }
     }
 
     #[tracing::instrument(skip_all)]

@@ -1,7 +1,8 @@
+use std::sync::Arc;
 use std::time::Duration;
-use tiltak_kafka_adapter::config::SynkConfig;
+use tiltak_kafka_adapter::config::{AppConfig, SynkConfig, read_app_config};
 
-pub fn synk_config(maks_feil_per_kjoering: u32) -> SynkConfig {
+pub fn synk_config() -> SynkConfig {
     SynkConfig {
         aktivert: true,
         task_interval: Duration::from_mins(10),
@@ -10,7 +11,13 @@ pub fn synk_config(maks_feil_per_kjoering: u32) -> SynkConfig {
         batch_grace_time: Duration::ZERO,
         request_grace_time: Duration::ZERO,
         maks_feil_per_rad: 10,
-        maks_feil_per_kjoering,
+        maks_feil_per_kjoering: 10,
         publiser_timeout: Duration::from_secs(10),
     }
+}
+
+pub fn app_config(synk: SynkConfig) -> Arc<AppConfig> {
+    let mut config = read_app_config().unwrap();
+    config.synk = synk;
+    Arc::new(config)
 }

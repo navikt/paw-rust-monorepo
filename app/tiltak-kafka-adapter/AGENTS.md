@@ -161,7 +161,7 @@ RETURNING t.periode_id, a.identitetsnummer;
 - Isolasjonsnivå må være `READ COMMITTED` (default).
 - Rekkefølgen etter `sist_kjoert` er streng bare per instans. Radene en instans hopper over, tas av den andre.
 - `40001` (serialization_failure) og `40P01` (deadlock) behandles som en tom claim, ikke som feil. De teller ikke mot `maks_feil_per_kjoering`. Med `SKIP LOCKED` skal de i praksis ikke oppstå.
-- Andre feil fra claim avslutter steg 5 med `slutt = None` i `Kjoering`. De teller ikke mot `maks_feil_per_kjoering`. Frigi kjøres likevel.
+- Andre feil fra claim avslutter steg 5 med `slutt = None` i `BatchResult`. De teller ikke mot `maks_feil_per_kjoering`. Frigi kjøres likevel.
 
 Steg 5, resultat per rad (`update_resultat`, vakt på `synk_id` og `AKTIV`, `$3` er `FERDIG` eller `FEILET`):
 
@@ -189,7 +189,7 @@ Stoppbetingelse for batchløkken:
 
 1. Claim returnerer rader: behandle dem og hent neste batch.
 2. Claim returnerer 0 rader: løkken er ferdig (`BatchSlutt::IngenVentende`).
-3. Behandleren ber om stopp (feilgrense nådd): løkken er ferdig (`BatchSlutt::Stoppet`).
+3. Processoren ber om stopp (feilgrense nådd): løkken er ferdig (`BatchSlutt::Stoppet`).
 
 Det trengs ingen ekstra sjekk mot `VENTER` og ingen teller for tomme claims.
 
@@ -203,7 +203,7 @@ Etter steg 5, uansett hvordan løkken endte, settes gjenværende `AKTIV`-rader m
 
 Feil i statusoppdateringen teller også mot `maks_feil_per_kjoering`. 0 rader påvirket teller ikke.
 
-Frigi (`frigi_aktive`) bruker malen i `update_status` med `AKTIV` → `VENTER`, `Betingelse::SynkId(synk_id)` og `nullstill_feil = false` (se SQL). Antallet havner i `Kjoering.frigitt` og logges i sluttloggen for kjøringen.
+Frigi (`frigi_aktive`) bruker malen i `update_status` med `AKTIV` → `VENTER`, `Betingelse::SynkId(synk_id)` og `nullstill_feil = false` (se SQL). Antallet havner i `BatchResult.frigitt` og logges i sluttloggen for kjøringen.
 
 `antall_feil` i `tiltak_synk` er en egen teller per rad over flere kjøringer. Den styrer `FEILET` → `AVBRUTT`.
 
@@ -235,7 +235,7 @@ Jobben bruker fortsatt `TiltakshistorikkPublisher` med `LoggPublisher`. Byggeklo
 
 1. key-gen gir identer og `arbeidssoeker_id`. `None` gir `SynkFeil::ManglerArbeidssoekerId` og `FEILET`.
 2. Mulighetsrommet gir historikken.
-3. Les kontrollradene og sjekk `er_endret`. Uendret gir `sett_ferdig`.
+3. Les kontrollradene og sjekk `er_endret`. Uendret gir `FERDIG`.
 4. Endret: én DB-transaksjon holdes åpen mens meldingen sendes.
    1. `arbeidssoeker::select_arbeidssoeker_id_for_update` låser raden i `arbeidssoekere` og gir gammel key. Ingen rad betyr at perioden er avsluttet, og ingenting sendes.
    2. `update_resultat(FERDIG)` med `synk_id`-vakt. 0 rader gir rollback, og ingenting sendes.
@@ -290,13 +290,13 @@ Scope bygges fra `NAIS_CLUSTER_NAME`, som Nais setter. Samme mønster som `tilga
 ### Kodestruktur
 
 - `src/model/dao/tiltak_synk.rs`: spørringer mot `tiltak_synk`. Produksjonskoden bruker `insert_manglende` (steg 1), `update_status(fra, til, Betingelse, nullstill_feil)`, `update_resultat(periode_id, synk_id, til)`, `select_batch` (claim) og `select_status_statistikk` (metrikker). `Betingelse` er `AntallFeilMinst`, `AntallFeilUnder`, `StatusEndretFoer`, `SistKjoertFoer` eller `SynkId`. Tidsgrensen beregnes i Rust (`Utc::now() - synk_interval`). `TiltakSynkRow`, `insert`, `select_by_periode_id` og `count_by_status` ligger også her og brukes foreløpig bare av tester.
-- `src/logic/service/arbeidssoeker.rs`: `ArbeidssoekerService` med de spissede overgangene, hver i egen transaksjon: `init_manglende`, `prosesser_feilede` (steg 2, med hengende `AKTIV`, returnerer `Gjenoppretting`), `prosesser_avbrutte` (steg 3), `prosesser_ferdige` (steg 4), `sett_ferdig`, `sett_feilet` og `frigi_aktive(synk_id)`.
-- `src/logic/batch/mod.rs`: `BatchSlutt` (`IngenVentende` eller `Stoppet`), `Kjoering` og `trait BatchBehandler`. Callbacken er en trait og ikke en `AsyncFnMut`-closure, fordi futures fra async closures ikke blir `Send` og ikke kan kjøres i `tokio::spawn`.
-- `src/logic/batch/tiltak_synk.rs`: `for_hver_batch` (batchløkken med stoppbetingelsen) og `TiltakSynkJobb` med `run(synk_id)` som kjører de fem stegene og returnerer `Kjoering`. Steg 5 implementerer `BatchBehandler` i den private structen `Steg5`, som holder feiltelleren.
+- `src/logic/service/tiltak_synk.rs`: `TiltakSynkService` med de spissede overgangene, hver i egen transaksjon: `init_manglende`, `prosesser_feilede` (steg 2, med hengende `AKTIV`, returnerer `Gjenoppretting`), `prosesser_avbrutte` (steg 3), `prosesser_ferdige` (steg 4), `prosesser_ventende(synk_id, processor)` (steg 5, batchløkken, returnerer `BatchSlutt`) og `frigi_aktive(synk_id)`.
+- `src/logic/batch/process.rs`: `BatchSlutt` (`IngenVentende` eller `Stoppet`), `BatchResult`, `trait BatchProcessor` (`process(rows) -> ControlFlow<()>`) og `TiltakshistorikkBatchProcessor`. Callbacken er en trait og ikke en `AsyncFnMut`-closure, fordi futures fra async closures ikke blir `Send` og ikke kan kjøres i `tokio::spawn`. Processoren lages per kjøring og eier tellerne (`synkronisert`, `feilet`, `feil_teller`). `process_row` returnerer et `RadUtfall`, og `process` teller og sjekker `maks_feil_per_kjoering` per rad. Løkka eier `slutt`, `run` eier `frigitt`, og `resultat(slutt, frigitt)` setter sammen `BatchResult`.
+- `src/logic/batch/tiltak_synk.rs`: `TiltakSynkJobb` med `run(synk_id)` som kjører de fem stegene gjennom `TiltakSynkService` og returnerer `BatchResult`. Jobben lager en ny `TiltakshistorikkBatchProcessor` for steg 5 i hver kjøring.
 - `src/kafka/publisher.rs`: `trait TiltakshistorikkPublisher` og `LoggPublisher` (brukes av jobben i dag). I tillegg `trait HendelseSender` med `send(arbeidssoeker_id, Melding)`, der `Melding` er `Verdi(&TiltakshistorikkHendelse)` eller `Tombstone`, `KafkaSender`, `producer_config`, `Leveranse` og `SendFeil`. `TiltakshistorikkPublisher` erstattes av `HendelseSender` når flyten kobles inn.
 - `src/model/hendelse.rs`: `TiltakshistorikkHendelse` (JSON, camelCase) med `payload()` og `kafka_key(arbeidssoeker_id)`. `Debug` viser bare `periode_id` og antall deltakelser.
 - `src/model/dao/tiltak_deltakelse.rs`: `TiltakDeltakelseRow`, `select_by_periode_id`, `erstatt(periode_id, rader)` (DELETE og så INSERT med `UNNEST`) og `count`. `arbeidssoeker.rs` har `select_arbeidssoeker_id_for_update` (ytre `None` betyr at raden i `arbeidssoekere` ikke finnes) og `update_arbeidssoeker_id`.
-- `src/logic/batch/endring.rs`: `kontrollrader(historikk)` og `er_endret(lagret, historikk)`. `er_endret` er en `todo!()`-stub (rød sone).
+- `src/logic/batch/endring.rs`: `er_endret(lagret, historikk)`, en `todo!()`-stub (rød sone). Kontrollrader lages med `From<Deltakelse> for TiltakDeltakelseRow` i `tiltak_deltakelse.rs`.
 - `domain/mulighetsrommet`: `Deltakelse::id()` og `oppdatert_tidspunkt()`. `norsk_ident` er `NorskIdent` med maskert `Debug`, og `Debug` for `TiltakshistorikkV1Request` viser bare antall identer.
 - `src/logic/batch/task.rs`: interval-løkke som kaller `run`. Første kjøring skjer etter ett helt `task_interval`, ikke ved oppstart. Er `aktivert = false`, logger tasken det og gjør ingenting.
 - `tests/support/`: felles testhjelpere (testdata, SQL for å opprette og lese rader, mocks for key-gen og Mulighetsrommet, config). Integrasjonstestene i `tests/batch`, `tests/logic` og `tests/model` kompileres som moduler under `tests/support/test_kafka_producer.rs`.
@@ -306,7 +306,7 @@ Scope bygges fra `NAIS_CLUSTER_NAME`, som Nais setter. Samme mønster som `tilga
 
 Navn følger prefikset i kildekoden (`paw_tiltak_kafka_adapter_`). I tillegg kommer Kafka-konsumentmetrikkene.
 
-- `paw_tiltak_kafka_adapter_tiltakshistorikk_total{resultat}` (counter, `src/logic/metrics/tiltak_synk.rs`). `resultat` er `synkronisert`, `feilet` eller `avbrutt`. `behandle_rad` øker `synkronisert` og `feilet` når statusoppdateringen traff en rad. Steg 2 øker `avbrutt` med antall rader som gikk til `AVBRUTT`.
+- `paw_tiltak_kafka_adapter_tiltakshistorikk_total{resultat}` (counter, `src/logic/metrics/tiltak_synk.rs`). `resultat` er `synkronisert`, `feilet` eller `avbrutt`. `process_row` øker `synkronisert` og `feilet` når statusoppdateringen traff en rad. Steg 2 øker `avbrutt` med antall rader som gikk til `AVBRUTT`.
 - `paw_tiltak_kafka_adapter_database{type}` (gauge, `src/logic/metrics/database.rs`), oppdatert i `metrics_task`. `arbeidssoekere_total` kommer fra `arbeidssoeker::count`. De andre verdiene kommer fra én spørring, `tiltak_synk::select_status_statistikk` (`GROUP BY status`), og `SynkStatistikk::fra_rader` regner dem ut:
   - `status_venter`, `status_aktiv`, `status_ferdig`, `status_feilet`, `status_avbrutt`: antall rader per status. Statuser uten rader får 0.
   - `eldste_synkronisering_sekunder`: `now - MIN(sist_kjoert)` over alle rader, 0 når tabellen er tom. Nye rader har `epoch` og gir høy verdi til første kjøring.
@@ -351,8 +351,8 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
   - resultat: ok setter `FERDIG`, `sist_kjoert` og `antall_feil = 0`. Feil øker `antall_feil`. Feil `synk_id` gir 0 rader.
   - frigi: bare `AKTIV`-rader med egen `synk_id` går til `VENTER`.
   - statistikk: grupperer per status, teller `antall_feil >= 5` og finner eldste `sist_kjoert`.
-- Service (`tests/logic/arbeidssoeker_service.rs`): init, steg 2–4, resultat og frigi gjennom `ArbeidssoekerService`.
-- Batchløkke (`tests/batch/tiltak_synk_batch.rs`): stopper når claim gir 0 rader, når alle `VENTER` er låst av en annen instans, og når behandleren ber om stopp.
+- Service (`tests/logic/tiltak_synk_service.rs`): init, steg 2–4, resultat og frigi gjennom `TiltakSynkService`.
+- Batchløkke (`tests/logic/tiltak_synk_service.rs`, `prosesser_ventende`): stopper når claim gir 0 rader, når alle `VENTER` er låst av en annen instans, og når processoren ber om stopp.
 - Metrikker: enhetstester av `SynkStatistikk::fra_rader` (tom tabell, summering og eldste synkronisering).
 - Jobb med testcontainers og mockito (`tests/batch/tiltak_synk_batch.rs`): hele kjøringen fra init til `FERDIG`, 401/403/5xx gir `FEILET`, slettet periode under kjøring, og kjøringen stopper ved feil nummer 10 med resten av batchen tilbake i `VENTER`.
 - Kontrollrader (`tests/model/tiltak_deltakelse_dao.rs`): `erstatt` og `select` rundtur, `erstatt` med tom liste sletter, CASCADE når arbeidssøkeren slettes, og `arbeidssoeker_id` settes og leses.
@@ -378,7 +378,7 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
     2. Fjern responsbody fra `PawKeyGenClientError`: utført.
     3. Masker fnr i `Debug` (`NorskIdent`, `TiltakshistorikkV1Request`): utført.
     4. Migrasjon og DAO for `tiltak_deltakelse` og `arbeidssoekere.arbeidssoeker_id`: utført.
-    5. `TiltakshistorikkHendelse`, `kafka_key`, `kontrollrader` og `Deltakelse`-accessorer: utført. 🔴 `er_endret` er stub med testskjeletter.
+    5. `TiltakshistorikkHendelse`, `kafka_key`, `From<Deltakelse> for TiltakDeltakelseRow` og `Deltakelse`-accessorer: utført. 🔴 `er_endret` er stub med testskjeletter.
     6. `KafkaSender`, `HendelseSender` og `publiser_timeout`: utført, ikke testet mot ekte Kafka.
     7. Gjenstår: koble flyten inn i steg 5. `KafkaSender` lages i `main.rs`, `TiltakshistorikkPublisher` erstattes, og `SynkFeil::ManglerArbeidssoekerId` og metrikkene `publisert`, `uendret` og `deltakelser_total` legges til. Jobbtester. 🔴 Transaksjonen rundt sendingen og R1.
     8. Gjenstår: 🔴 tombstone i konsumenten ved periodeslutt, med test for kappløpet mot en pågående synk.

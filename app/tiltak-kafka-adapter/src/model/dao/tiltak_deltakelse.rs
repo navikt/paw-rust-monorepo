@@ -1,3 +1,4 @@
+use mulighetsrommet::vo::Deltakelse;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -73,4 +74,13 @@ pub async fn count(tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<i64> {
     .fetch_one(&mut **tx)
     .await?;
     Ok(count)
+}
+
+impl From<&Deltakelse> for TiltakDeltakelseRow {
+    fn from(value: &Deltakelse) -> Self {
+        Self {
+            deltakelse_id: value.id().to_string(),
+            oppdatert_tidspunkt: value.oppdatert_tidspunkt().to_string(),
+        }
+    }
 }

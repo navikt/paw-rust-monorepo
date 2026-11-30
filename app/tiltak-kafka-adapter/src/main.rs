@@ -26,7 +26,7 @@ use tiltak_kafka_adapter::logic::batch::task::tiltak_synk_task;
 use tiltak_kafka_adapter::logic::batch::tiltak_synk::TiltakSynkJobb;
 use tiltak_kafka_adapter::logic::metrics::task::metrics_task;
 use tiltak_kafka_adapter::logic::process::root::RootProcessor;
-use tiltak_kafka_adapter::logic::service::arbeidssoeker::ArbeidssoekerService;
+use tiltak_kafka_adapter::logic::service::tiltak_synk::TiltakSynkService;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -54,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
         .await
         .map_err(DatabaseError::MigrateSchema)?;
 
-    let service = ArbeidssoekerService::new(pg_pool.clone(), app_config.synk.clone());
+    let tiltak_synk_service = TiltakSynkService::new(pg_pool.clone(), app_config.clone());
     let consumer = Arc::new(
         create_kafka_consumer(
             app_state.clone(),
@@ -88,14 +88,14 @@ async fn main() -> anyhow::Result<()> {
         token_client.clone(),
     );
     let tiltak_synk_jobb = TiltakSynkJobb::new(
+        app_config.clone(),
         pg_pool.clone(),
-        app_config.synk.clone(),
-        service,
+        tiltak_synk_service,
         key_gen_client,
         mulighetsrommet_client,
         Arc::new(LoggPublisher),
     );
-    let synk_task = tiltak_synk_task(tiltak_synk_jobb);
+    let synk_task = tiltak_synk_task(app_config.clone(), tiltak_synk_jobb);
 
     let metrics_task = metrics_task(app_config.clone(), pg_pool.clone());
 

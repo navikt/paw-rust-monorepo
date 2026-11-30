@@ -1,19 +1,23 @@
-use crate::support::config::synk_config;
+use crate::support::config::{app_config, synk_config};
+use crate::support::processor::TestBatchProcessor;
 use crate::support::test_data::{
-    TestData, finn_tiltak_synk_by_periode_id, for_timer_siden, init_pool, opprett_arbeidssoeker,
-    opprett_komplett,
+    TestData, count_tiltak_synk_by_status, finn_tiltak_synk_by_periode_id, for_timer_siden,
+    init_pool, opprett_arbeidssoeker, opprett_komplett, opprett_komplett_batch,
 };
-use tiltak_kafka_adapter::logic::service::arbeidssoeker::{ArbeidssoekerService, Gjenoppretting};
+use std::ops::ControlFlow;
+use tiltak_kafka_adapter::logic::batch::process::BatchOutcome;
+use tiltak_kafka_adapter::logic::service::tiltak_synk::{Gjenoppretting, TiltakSynkService};
+use tiltak_kafka_adapter::model::dao::tiltak_synk;
 use tiltak_kafka_adapter::model::status::SynkStatus;
 use uuid::Uuid;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn init_manglende_oppretter_venter() {
     let pool = init_pool().await;
-    let config = synk_config(5);
+    let config = synk_config();
     let test_data = TestData::from_scratch();
     opprett_arbeidssoeker(&pool, &test_data).await;
-    let service = ArbeidssoekerService::new(pool.clone(), config.clone());
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
 
     assert_eq!(service.init_manglende(&Uuid::new_v4()).await.unwrap(), 1);
     assert_eq!(service.init_manglende(&Uuid::new_v4()).await.unwrap(), 0);
@@ -25,8 +29,9 @@ async fn init_manglende_oppretter_venter() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn feilet_gaar_til_venter_eller_avbrutt_og_hengende_aktive_frigis() {
     let pool = init_pool().await;
-    let config = synk_config(5);
-    let service = ArbeidssoekerService::new(pool.clone(), config.clone());
+    let mut config = synk_config();
+    config.maks_feil_per_kjoering = 5;
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
 
     let feilet_ni_ganger = TestData::from_antall_feil(9);
     let feilet_ti_ganger = TestData::from_antall_feil(10);
@@ -70,8 +75,9 @@ async fn feilet_gaar_til_venter_eller_avbrutt_og_hengende_aktive_frigis() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn avbrutt_og_ferdig_gaar_til_venter_etter_ventetid() {
     let pool = init_pool().await;
-    let config = synk_config(5);
-    let service = ArbeidssoekerService::new(pool.clone(), config.clone());
+    let mut config = synk_config();
+    config.maks_feil_per_kjoering = 5;
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
 
     let mut avbrutt_gammel = TestData::from_status(SynkStatus::Avbrutt);
     avbrutt_gammel.sist_kjoert = for_timer_siden(3);
@@ -114,8 +120,8 @@ async fn avbrutt_og_ferdig_gaar_til_venter_etter_ventetid() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resultat_og_frigi_respekterer_synk_id() {
     let pool = init_pool().await;
-    let config = synk_config(5);
-    let service = ArbeidssoekerService::new(pool.clone(), config.clone());
+    let config = synk_config();
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
 
     let synk_id = Uuid::new_v4();
     let mut ferdig = TestData::from_status(SynkStatus::Aktiv);
@@ -131,14 +137,16 @@ async fn resultat_og_frigi_respekterer_synk_id() {
     opprett_komplett(&pool, &frigitt).await;
     opprett_komplett(&pool, &annen).await;
 
-    let ferdig_count = service
-        .sett_ferdig(&ferdig.periode_id, &ferdig.synk_id)
-        .await
-        .unwrap();
-    let feilet_count = service
-        .sett_feilet(&feilet.periode_id, &feilet.synk_id)
-        .await
-        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let ferdig_count =
+        tiltak_synk::update_resultat(&mut tx, &ferdig.periode_id, &synk_id, &SynkStatus::Ferdig)
+            .await
+            .unwrap();
+    let feilet_count =
+        tiltak_synk::update_resultat(&mut tx, &feilet.periode_id, &synk_id, &SynkStatus::Feilet)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
     let aktive_frigitt_count = service.frigi_aktive(&synk_id).await.unwrap();
 
     assert_eq!(ferdig_count, 1);
@@ -158,4 +166,87 @@ async fn resultat_og_frigi_respekterer_synk_id() {
     assert_eq!(frigitt_row.antall_feil, 0);
     assert_eq!(annen_row.status, SynkStatus::Aktiv);
     assert_eq!(annen_row.antall_feil, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn behandler_alle_batcher_til_ingen_venter() {
+    let pool = init_pool().await;
+    let mut config = synk_config();
+    config.batch_size = 10;
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
+
+    opprett_komplett_batch(&pool, 25, SynkStatus::Venter).await;
+
+    let mut batcher = Vec::new();
+
+    let slutt = service
+        .prosesser_ventende(
+            &Uuid::new_v4(),
+            &mut TestBatchProcessor(|rader: Vec<_>| {
+                batcher.push(rader.len());
+                ControlFlow::Continue(())
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(slutt, BatchOutcome::IngenVentende);
+    assert_eq!(batcher, vec![10, 10, 5]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn avslutter_uten_aa_vente_naar_alle_venter_er_laast_av_annen_instans() {
+    let pool = init_pool().await;
+    let config = synk_config();
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
+
+    opprett_komplett_batch(&pool, 3, SynkStatus::Venter).await;
+
+    let mut annen_instans = pool.begin().await.unwrap();
+    let laaste = tiltak_synk::select_batch(&mut annen_instans, &Uuid::new_v4(), 10)
+        .await
+        .unwrap();
+    assert_eq!(laaste.len(), 3);
+
+    let slutt = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        service.prosesser_ventende(
+            &Uuid::new_v4(),
+            &mut TestBatchProcessor(|_| panic!("skal ikke behandle noe")),
+        ),
+    )
+    .await
+    .expect("Batchløkken skal ikke vente på låste rader")
+    .unwrap();
+
+    assert_eq!(slutt, BatchOutcome::IngenVentende);
+    annen_instans.commit().await.unwrap();
+
+    let aktiv_count = count_tiltak_synk_by_status(&pool, &SynkStatus::Aktiv).await;
+    assert_eq!(aktiv_count, 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopper_naar_behandling_ber_om_det() {
+    let pool = init_pool().await;
+    let config = synk_config();
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
+
+    opprett_komplett_batch(&pool, 25, SynkStatus::Venter).await;
+
+    let mut kall = 0;
+
+    let slutt = service
+        .prosesser_ventende(
+            &Uuid::new_v4(),
+            &mut TestBatchProcessor(|_| {
+                kall += 1;
+                ControlFlow::Break(())
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(slutt, BatchOutcome::Stoppet);
+    assert_eq!(kall, 1);
 }
