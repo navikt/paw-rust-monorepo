@@ -9,9 +9,9 @@ use axum::{
     Form, Router,
     body::Body,
     extract::{Query, RawQuery, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{Html, Response},
-    routing::get,
+    routing::{get, post},
 };
 use futures::{StreamExt, stream};
 use serde::Deserialize;
@@ -25,6 +25,7 @@ use crate::{
 pub fn routes(state: ViewerState) -> Router {
     Router::new()
         .route("/", get(forside))
+        .route("/tema", post(lagre_tema))
         .route("/les", get(vis_søk).post(les_søk))
         .route("/trace", get(trace_søk))
         .route("/static/app.css", get(css))
@@ -65,6 +66,7 @@ impl Default for Søkeparam {
 
 async fn forside(
     State(state): State<ViewerState>,
+    headers: HeaderMap,
     RawQuery(query): RawQuery,
 ) -> Result<Html<String>, StatusCode> {
     let pairs = decode_query(query.as_deref().unwrap_or(""))?;
@@ -92,23 +94,38 @@ async fn forside(
         &param,
         &valgte,
         None,
+        tema(&headers),
     )))
 }
 
 async fn vis_søk(
     State(state): State<ViewerState>,
+    headers: HeaderMap,
     Query(param): Query<Søkeparam>,
 ) -> Html<String> {
-    Html(vis::startside(&state.gyldige_topics, &param, &[], None))
+    Html(vis::startside(
+        &state.gyldige_topics,
+        &param,
+        &[],
+        None,
+        tema(&headers),
+    ))
 }
 
 async fn les_søk(
     State(state): State<ViewerState>,
+    headers: HeaderMap,
     Form(param): Form<Søkeparam>,
 ) -> Result<Response, StatusCode> {
     let sok = til_sok(&state.gyldige_topics, &param)?;
     let (topic, fra) = (sok.topic.clone(), sok.fra_offset);
-    let initial = vis::startside(&state.gyldige_topics, &param, &[], Some("/"));
+    let initial = vis::startside(
+        &state.gyldige_topics,
+        &param,
+        &[],
+        Some("/"),
+        tema(&headers),
+    );
     let prefix = initial
         .strip_suffix("</main></body></html>")
         .unwrap_or(&initial)
@@ -212,6 +229,7 @@ fn til_sok(gyldige: &[String], param: &Søkeparam) -> Result<Søk, StatusCode> {
 
 async fn trace_søk(
     State(state): State<ViewerState>,
+    headers: HeaderMap,
     RawQuery(query): RawQuery,
 ) -> Result<Response, StatusCode> {
     let pairs = decode_query(query.as_deref().unwrap_or(""))?;
@@ -254,6 +272,7 @@ async fn trace_søk(
         },
         &topics,
         Some(&format!("/?{}", query.as_deref().unwrap_or(""))),
+        tema(&headers),
     );
     let prefix = initial
         .strip_suffix("</main></body></html>")
@@ -406,4 +425,29 @@ mod tests {
         assert!(sjekk_trace_id("abcdef0123456789abcdef0123456789").is_ok());
         assert!(bygg_regex(&"a".repeat(1001)).is_err());
     }
+}
+
+fn tema(headers: &HeaderMap) -> vis::Tema {
+    vis::Tema::fra_cookie_header(headers.get(header::COOKIE).and_then(|v| v.to_str().ok()))
+}
+
+#[derive(Deserialize)]
+struct TemaSkjema {
+    tema: vis::Tema,
+}
+
+async fn lagre_tema(
+    skjema: Result<Form<TemaSkjema>, axum::extract::rejection::FormRejection>,
+) -> Result<Response, StatusCode> {
+    let Form(TemaSkjema { tema }) = skjema.map_err(|_| StatusCode::BAD_REQUEST)?;
+    let cookie = format!(
+        "tema={}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly; Secure",
+        tema.as_str()
+    );
+    Response::builder()
+        .status(StatusCode::SEE_OTHER)
+        .header(header::LOCATION, "/")
+        .header(header::SET_COOKIE, cookie)
+        .body(Body::empty())
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }

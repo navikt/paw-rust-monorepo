@@ -4,28 +4,100 @@ use crate::kafka_les::{Header, Hendelse, RåRecord};
 use crate::web::Søkeparam;
 
 pub const CSS: &str = r#"
-body { max-width: 72rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 sans-serif; color: #17212b; }
-form, .treff { border: 1px solid #9aa8b3; border-radius: .3rem; padding: 1rem; margin: 1rem 0; }
+:root { color-scheme: light dark; }
+:root[data-tema="lys"] { color-scheme: light; }
+:root[data-tema="mork"] { color-scheme: dark; }
+:root {
+    --bakgrunn: light-dark(#fff, #181a1d);
+    --tekst: light-dark(#23262a, #f1f3f5);
+    --dempet: light-dark(#5d6570, #aab1ba);
+    --kantlinje: light-dark(#cfd3d8, #737b85);
+    --flate: light-dark(#f1f3f5, #30353b);
+    --aktiv: light-dark(#0063c1, #9ecbff);
+}
+body { max-width: 72rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; background: var(--bakgrunn); color: var(--tekst); }
+a { color: var(--aktiv); }
+form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding: 1rem; margin: 1rem 0; }
+form.tema { border: none; padding: 0; margin: 0 0 1rem; }
+form.tema fieldset { border: none; padding: 0; margin: 0; display: flex; gap: .5rem; align-items: center; }
 label { display: inline-block; margin: .4rem 1rem .4rem 0; }
 input, select, button { font: inherit; padding: .3rem; }
-pre { overflow: auto; padding: 1rem; background: #f2f4f5; }
-.fremdrift { color: #425563; display: flex; gap: 1rem; align-items: center; margin: .2rem 0; }
+pre { overflow: auto; padding: 1rem; background: var(--flate); }
+.fremdrift { color: var(--dempet); display: flex; gap: 1rem; align-items: center; margin: .2rem 0; }
 .fremdrift .topic { min-width: 24rem; }
-.fremdrift progress { flex: 1; }
+.fremdrift progress { flex: 1; accent-color: var(--aktiv); }
 .oppsummering { font-weight: bold; }
 details.treff { padding: .4rem 1rem; margin: .3rem 0; }
 summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-summary code { color: #425563; }
+summary code { color: var(--dempet); }
 .topic { font-weight: bold; }
 table { border-collapse: collapse; }
-th, td { padding: .25rem .75rem; border: 1px solid #9aa8b3; text-align: left; }
+th, td { padding: .25rem .75rem; border: 1px solid var(--kantlinje); text-align: left; }
 "#;
+
+/// Fargetema. `Auto` følger nettleseren.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tema {
+    Lys,
+    Mork,
+    #[default]
+    Auto,
+}
+
+impl Tema {
+    pub const ALLE: [Tema; 3] = [Self::Lys, Self::Mork, Self::Auto];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lys => "lys",
+            Self::Mork => "mork",
+            Self::Auto => "auto",
+        }
+    }
+
+    fn navn(self) -> &'static str {
+        match self {
+            Self::Lys => "Lys",
+            Self::Mork => "Mørk",
+            Self::Auto => "Auto",
+        }
+    }
+
+    pub fn fra_cookie_header(header: Option<&str>) -> Self {
+        header
+            .into_iter()
+            .flat_map(|h| h.split(';'))
+            .filter_map(|par| par.trim().split_once('='))
+            .find(|(navn, _)| *navn == "tema")
+            .and_then(|(_, verdi)| Self::ALLE.into_iter().find(|t| t.as_str() == verdi))
+            .unwrap_or_default()
+    }
+}
+
+fn temavelger(valgt: Tema) -> Markup {
+    html! {
+        form.tema method="post" action="/tema" {
+            fieldset {
+                legend { "Tema" }
+                @for tema in Tema::ALLE {
+                    label {
+                        input type="radio" name="tema" value=(tema.as_str()) checked[tema == valgt];
+                        " " (tema.navn())
+                    }
+                }
+                button type="submit" { "Bytt tema" }
+            }
+        }
+    }
+}
 
 pub fn startside(
     topics: &[String],
     p: &Søkeparam,
     valgte: &[String],
     avbryt: Option<&str>,
+    tema: Tema,
 ) -> String {
     let (topic, partisjon, fra_offset, maks_treff, trace_id, regex) = (
         &p.topic,
@@ -37,7 +109,7 @@ pub fn startside(
     );
     html! {
         (DOCTYPE)
-        html lang="nb" {
+        html lang="nb" data-tema=(tema.as_str()) {
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
@@ -46,6 +118,7 @@ pub fn startside(
             }
             body {
                 h1 { "Kafka-viewer" }
+                (temavelger(tema))
                 form method="post" action="/les" {
                     h2 { "Søk i én partisjon" }
                     label for="topic" { "Topic" }
