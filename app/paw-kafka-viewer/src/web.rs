@@ -102,6 +102,7 @@ async fn les_søk(
     Form(param): Form<Søkeparam>,
 ) -> Result<Response, StatusCode> {
     let sok = til_sok(&state.gyldige_topics, &param)?;
+    let (topic, fra) = (sok.topic.clone(), sok.fra_offset);
     let initial = vis::startside(&state.gyldige_topics, &param, &[], Some("/"));
     let prefix = initial
         .strip_suffix("</main></body></html>")
@@ -117,7 +118,11 @@ async fn les_søk(
     tokio::spawn(async move {
         while let Some(event) = events.recv().await {
             let ferdig = matches!(event, Hendelse::Ferdig { .. });
-            if tx.send(vis::hendelse(event)).await.is_err() || ferdig {
+            let html = match event {
+                Hendelse::Treff(record) => vis::treff(&record),
+                annen => vis::status(0, &topic, fra, annen),
+            };
+            if tx.send(html).await.is_err() || ferdig {
                 break;
             }
         }
@@ -246,7 +251,7 @@ async fn trace_søk(
         .to_owned();
     let (tx, rx) = mpsc::channel(24);
     let (treff_tx, mut treff_rx) = mpsc::channel(24);
-    for topic in topics {
+    for (indeks, topic) in topics.into_iter().enumerate() {
         let state = state.clone();
         let tx = tx.clone();
         let treff_tx = treff_tx.clone();
@@ -265,10 +270,13 @@ async fn trace_søk(
                 let sendt = match event {
                     Hendelse::Treff(record) => treff_tx.send(record).await.is_ok(),
                     Hendelse::Ferdig { .. } => {
-                        let _ = tx.send(vis::status(&navn, event)).await;
+                        let _ = tx.send(vis::status(indeks, &navn, fra_offset, event)).await;
                         break;
                     }
-                    annen => tx.send(vis::status(&navn, annen)).await.is_ok(),
+                    annen => tx
+                        .send(vis::status(indeks, &navn, fra_offset, annen))
+                        .await
+                        .is_ok(),
                 };
                 if !sendt {
                     break;
@@ -311,7 +319,7 @@ fn stream_response(prefix: String, events: mpsc::Receiver<String>) -> Response {
 async fn css() -> impl axum::response::IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        vis::CSS,
+        vis::css(),
     )
 }
 

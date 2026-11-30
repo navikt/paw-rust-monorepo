@@ -9,7 +9,9 @@ form, .treff { border: 1px solid #9aa8b3; border-radius: .3rem; padding: 1rem; m
 label { display: inline-block; margin: .4rem 1rem .4rem 0; }
 input, select, button { font: inherit; padding: .3rem; }
 pre { overflow: auto; padding: 1rem; background: #f2f4f5; }
-.fremdrift { color: #425563; }
+.fremdrift { color: #425563; display: flex; gap: 1rem; align-items: center; margin: .2rem 0; }
+.fremdrift .topic { min-width: 24rem; }
+.fremdrift progress { flex: 1; }
 details.treff { padding: .4rem 1rem; margin: .3rem 0; }
 summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 summary code { color: #425563; }
@@ -158,33 +160,44 @@ pub fn sortert_treff(mut records: Vec<RåRecord>) -> String {
     .into_string()
 }
 
-pub fn hendelse(hendelse: Hendelse) -> String {
-    match hendelse {
-        Hendelse::Treff(record) => treff(&record),
-        Hendelse::Fremdrift { offset, high } => html! {
-            p class="fremdrift" { "Skannet til offset " (offset) " av " (high) }
-        }
-        .into_string(),
-        Hendelse::Ferdig { skannet, treff } => html! {
-            p { "Ferdig. Skannet " (skannet) " meldinger, viste " (treff) " treff." }
-        }
-        .into_string(),
-        Hendelse::Feil => html! { p role="status" { "Kafka-lesingen feilet." } }.into_string(),
-    }
-}
-
 pub fn sideslutt() -> &'static str {
     "</main></body></html>"
 }
 
-pub fn status(topic: &str, hendelse: Hendelse) -> String {
-    let tekst = match hendelse {
-        Hendelse::Fremdrift { offset, high } => format!("skannet til offset {offset} av {high}"),
-        Hendelse::Ferdig { skannet, treff } => {
-            format!("ferdig, skannet {skannet} meldinger, {treff} treff")
-        }
-        Hendelse::Feil => "Kafka-lesingen feilet".to_string(),
+/// Hver fremdrift er et nytt element i strømmen. CSS skjuler alle unntatt det
+/// siste per søk (`.f{indeks}`), så det ser ut som én oppdatert progressbar.
+pub fn status(indeks: usize, topic: &str, fra: i64, hendelse: Hendelse) -> String {
+    let (verdi, maks, tekst) = match hendelse {
+        Hendelse::Fremdrift { offset, high } => (
+            (offset - fra).max(0),
+            (high - fra).max(1),
+            format!("offset {offset} av {high}"),
+        ),
+        Hendelse::Ferdig { skannet, treff } => (
+            1,
+            1,
+            format!("ferdig, skannet {skannet} meldinger, {treff} treff"),
+        ),
+        Hendelse::Feil => (0, 1, "Kafka-lesingen feilet".to_string()),
         Hendelse::Treff(_) => return String::new(),
     };
-    html! { p class="fremdrift" { (topic) ": " (tekst) } }.into_string()
+    html! {
+        div class=(format!("fremdrift f{indeks}")) {
+            span class="topic" { (topic) }
+            progress value=(verdi) max=(maks) {}
+            span { (tekst) }
+        }
+    }
+    .into_string()
+}
+
+pub fn css() -> &'static str {
+    static CSS_MED_FREMDRIFT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut css = CSS.to_string();
+        for i in 0..64 {
+            css.push_str(&format!(".f{i}:has(~ .f{i}) {{ display: none; }}\n"));
+        }
+        css
+    });
+    &CSS_MED_FREMDRIFT
 }
