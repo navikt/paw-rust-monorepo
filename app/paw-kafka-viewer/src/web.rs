@@ -1,8 +1,4 @@
 use std::convert::Infallible;
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
 use std::time::Instant;
 
 use axum::{
@@ -177,58 +173,46 @@ async fn søk(
         .unwrap_or(&initial)
         .to_owned();
     let (tx, rx) = mpsc::channel(24);
-    let (treff_tx, mut treff_rx) = mpsc::channel(24);
     let start = Instant::now();
-    let totalt_skannet = Arc::new(AtomicU64::new(0));
-    for (indeks, topic) in param.topics.into_iter().enumerate() {
-        let totalt_skannet = totalt_skannet.clone();
-        let state = state.clone();
-        let tx = tx.clone();
-        let treff_tx = treff_tx.clone();
-        let filter = filter.clone();
-        tokio::spawn(async move {
-            let navn = topic.clone();
-            let sok = Søk {
-                topic,
-                partisjon,
-                fra_offset,
-                maks_treff,
-                filter,
-            };
-            let mut events = start_sok(sok, state.kafka_config, state.avro, state.semaphore);
-            while let Some(event) = events.recv().await {
-                let sendt = match event {
-                    Hendelse::Treff(record) => treff_tx.send(record).await.is_ok(),
-                    Hendelse::Ferdig { skannet, .. } => {
-                        totalt_skannet.fetch_add(skannet, Ordering::Relaxed);
-                        let _ = tx.send(vis::status(indeks, &navn, fra_offset, event)).await;
-                        break;
-                    }
-                    annen => tx
-                        .send(vis::status(indeks, &navn, fra_offset, annen))
-                        .await
-                        .is_ok(),
-                };
-                if !sendt {
-                    break;
-                }
-            }
-        });
-    }
-    drop(treff_tx);
-    let samler_tx = tx.clone();
+    let topics = param.topics.clone();
+    let sok = Søk {
+        topics: param.topics,
+        partisjon,
+        fra_offset,
+        maks_treff,
+        filter,
+    };
+    let mut hendelser = start_sok(sok, state.kafka_config, state.avro, state.semaphore);
     tokio::spawn(async move {
         let mut records = Vec::new();
-        while let Some(record) = treff_rx.recv().await {
-            records.push(record);
+        let mut totalt_skannet = 0;
+        while let Some(hendelse) = hendelser.recv().await {
+            if let Hendelse::Treff(record) = hendelse {
+                records.push(record);
+                continue;
+            }
+            let indeks = match &hendelse {
+                Hendelse::Ferdig {
+                    indeks, skannet, ..
+                } => {
+                    totalt_skannet += skannet;
+                    *indeks
+                }
+                Hendelse::Fremdrift { indeks, .. } | Hendelse::Feil { indeks } => *indeks,
+                Hendelse::Treff(_) => continue,
+            };
+            let navn = topics.get(indeks).map_or("", String::as_str);
+            if tx
+                .send(vis::status(indeks, navn, fra_offset, hendelse))
+                .await
+                .is_err()
+            {
+                return;
+            }
         }
-        let skannet = totalt_skannet.load(Ordering::Relaxed);
-        let oppsummering = vis::oppsummering(start.elapsed(), skannet, records.len() as u64);
-        let _ = samler_tx
-            .send(oppsummering + &vis::sortert_treff(records))
-            .await;
+        let oppsummering = vis::oppsummering(start.elapsed(), totalt_skannet, records.len() as u64);
+        let _ = tx.send(oppsummering + &vis::sortert_treff(records)).await;
     });
-    drop(tx);
     Ok(stream_response(prefix, rx))
 }
 

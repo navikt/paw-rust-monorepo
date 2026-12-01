@@ -232,17 +232,17 @@ pub fn sideslutt() -> &'static str {
 /// siste per søk (`.f{indeks}`), så det ser ut som én oppdatert progressbar.
 pub fn status(indeks: usize, topic: &str, fra: i64, hendelse: Hendelse) -> String {
     let (verdi, maks, tekst) = match hendelse {
-        Hendelse::Fremdrift { offset, high } => (
+        Hendelse::Fremdrift { offset, high, .. } => (
             (offset - fra).max(0),
             (high - fra).max(1),
             format!("offset {offset} av {high}"),
         ),
-        Hendelse::Ferdig { skannet, treff } => (
+        Hendelse::Ferdig { skannet, treff, .. } => (
             1,
             1,
             format!("ferdig, skannet {skannet} meldinger, {treff} treff"),
         ),
-        Hendelse::Feil => (0, 1, "Kafka-lesingen feilet".to_string()),
+        Hendelse::Feil { .. } => (0, 1, "Kafka-lesingen feilet".to_string()),
         Hendelse::Treff(_) => return String::new(),
     };
     html! {
