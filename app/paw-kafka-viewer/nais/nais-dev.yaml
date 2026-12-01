@@ -42,7 +42,7 @@ spec:
       allowAllUsers: false
       claims:
         groups:
-          - id: 88b552ab-2cd9-41e1-bd44-3868605d6f6a
+          - id: 1fac48f0-9744-4d44-a5b5-e2c8aa2ca42b
     sidecar:
       enabled: true
       autoLogin: true
