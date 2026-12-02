@@ -206,11 +206,35 @@ fn headere_html(headere: &[Header]) -> Markup {
 }
 
 fn utdrag(verdi: &str) -> String {
-    let flat: String = verdi.split_whitespace().collect::<Vec<_>>().join(" ");
-    match flat.char_indices().nth(2000) {
-        Some((i, _)) => format!("{}…", &flat[..i]),
-        None => flat,
+    let mut utdrag = String::new();
+    let mut lengde = 0;
+
+    for ord in verdi.split_whitespace() {
+        if !utdrag.is_empty() {
+            if lengde == 2000 {
+                utdrag.push('…');
+                return utdrag;
+            }
+            utdrag.push(' ');
+            lengde += 1;
+            if lengde == 2000 {
+                utdrag.push('…');
+                return utdrag;
+            }
+        }
+
+        let mut tegn = ord.chars();
+        for tegn_i_ord in tegn.by_ref().take(2000 - lengde) {
+            utdrag.push(tegn_i_ord);
+            lengde += 1;
+        }
+        if tegn.next().is_some() {
+            utdrag.push('…');
+            return utdrag;
+        }
     }
+
+    utdrag
 }
 
 pub fn sortert_treff(mut records: Vec<RåRecord>) -> String {
@@ -276,7 +300,7 @@ pub fn css() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{Tema, side, side_start, sideslutt};
+    use super::{Tema, side, side_start, sideslutt, utdrag};
     use crate::web::Søkeparam;
 
     #[test]
@@ -289,5 +313,16 @@ mod tests {
             format!("{start}{}", sideslutt()),
             side(&topics, &param, Tema::Auto)
         );
+    }
+
+    #[test]
+    fn utdrag_normaliserer_whitespace_og_begrenser_antall_tegn() {
+        assert_eq!(utdrag("  en\n to\t tre  "), "en to tre");
+
+        let nøyaktig_2000 = "a".repeat(2000);
+        assert_eq!(utdrag(&nøyaktig_2000), nøyaktig_2000);
+
+        let over_2000 = "ø".repeat(2001);
+        assert_eq!(utdrag(&over_2000), format!("{}…", "ø".repeat(2000)));
     }
 }
