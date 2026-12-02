@@ -55,27 +55,20 @@ impl Default for Søkeparam {
 
 impl Søkeparam {
     fn fra_skjema(body: &str) -> Result<Self, StatusCode> {
-        let par = decode_query(body)?;
-        let verdi = |navn: &str, standard: String| {
-            par.iter()
-                .find(|(k, _)| k == navn)
-                .map(|(_, v)| v.clone())
-                .unwrap_or(standard)
-        };
-        let s = Self::default();
-        Ok(Self {
-            topics: par
-                .iter()
-                .filter(|(k, _)| k == "topic")
-                .map(|(_, v)| v.clone())
-                .collect(),
-            partisjon: verdi("partisjon", s.partisjon),
-            fra_offset: verdi("fra_offset", s.fra_offset),
-            maks_treff: verdi("maks_treff", s.maks_treff),
-            modus: verdi("modus", s.modus),
-            trace_id: verdi("trace_id", s.trace_id),
-            regex: verdi("regex", s.regex),
-        })
+        let mut param = Self::default();
+        for (nokkel, verdi) in decode_query(body)? {
+            match nokkel.as_str() {
+                "topic" => param.topics.push(verdi),
+                "partisjon" => param.partisjon = verdi,
+                "fra_offset" => param.fra_offset = verdi,
+                "maks_treff" => param.maks_treff = verdi,
+                "modus" => param.modus = verdi,
+                "trace_id" => param.trace_id = verdi,
+                "regex" => param.regex = verdi,
+                _ => {}
+            }
+        }
+        Ok(param)
     }
 }
 
@@ -301,6 +294,20 @@ mod tests {
         assert!(sjekk_trace_id("ABCDEF0123456789abcdef0123456789").is_err());
         assert!(sjekk_trace_id("abcdef0123456789abcdef0123456789").is_ok());
         assert!(bygg_regex(&"a".repeat(1001)).is_err());
+    }
+
+    #[test]
+    fn leser_sokeparametre_fra_skjema() {
+        let param =
+            Søkeparam::fra_skjema("topic=paw+one&topic=paw%2Etwo&trace_id=abc%20123").unwrap();
+
+        assert_eq!(param.topics, ["paw one", "paw.two"]);
+        assert_eq!(param.trace_id, "abc 123");
+        assert_eq!(param.partisjon, "0");
+        assert_eq!(param.fra_offset, "0");
+        assert_eq!(param.maks_treff, "100");
+        assert_eq!(param.modus, "antall");
+        assert_eq!(param.regex, "");
     }
 }
 
