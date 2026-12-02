@@ -288,149 +288,140 @@ fn skann(
         };
         sok.topics.len()
     ];
-    let resultat = (|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut client_config: ClientConfig = kafka_config.rdkafka_client_config()?;
-        client_config
-            .set(
-                "group.id",
-                format!("paw-kafka-viewer-{}", uuid::Uuid::new_v4()),
-            )
-            .set("enable.auto.commit", "false");
-        let consumer: BaseConsumer = match client_config.create() {
-            Ok(consumer) => consumer,
-            Err(_) => {
-                send_feil_for_aktive(&sok, &ut, &mut tilstander);
-                return Ok(());
-            }
-        };
-        let mut assignments = TopicPartitionList::new();
-        for (indeks, topic) in sok.topics.iter().enumerate() {
-            let Ok((low, high)) =
-                consumer.fetch_watermarks(topic, sok.partisjon, Duration::from_secs(10))
-            else {
-                tilstander[indeks].ferdig = true;
-                if !send(&ut, Hendelse::Feil { indeks }) {
-                    return Ok(());
-                }
-                logg_ferdig(&sok, indeks, sok.fra_offset, 0);
-                continue;
-            };
-            let start = sok.fra_offset.max(low);
-            tilstander[indeks].high = high;
-            if start < high && sok.maks_treff > 0 {
-                assignments.add_partition_offset(topic, sok.partisjon, Offset::Offset(start))?;
-                tilstander[indeks].tildelt = true;
-            } else if !fullfør(&sok, &consumer, &mut tilstander, &ut, indeks, high) {
-                return Ok(());
-            }
-        }
-        if !assignments.elements().is_empty() && consumer.assign(&assignments).is_err() {
-            send_feil_for_aktive(&sok, &ut, &mut tilstander);
-            return Ok(());
-        }
-
-        let mut siste_sjekk = std::time::Instant::now();
-        let mut siste_fremdrift = std::time::Instant::now();
-        while tilstander.iter().any(|tilstand| !tilstand.ferdig) {
-            let resultat_poll = consumer.poll(Duration::from_millis(100));
-            let ingen_melding = resultat_poll.is_none();
-            match resultat_poll {
-                Some(Ok(message)) => {
-                    let indeks = sok.topics.iter().position(|topic| topic == message.topic());
-                    if let Some(indeks) = indeks
-                        && !tilstander[indeks].ferdig
-                    {
-                        tilstander[indeks].skannet += 1;
-                        if let Some(record) = behandle_melding(&message, &sok, &avro, &handle) {
-                            tilstander[indeks].treff += 1;
-                            if !send(&ut, Hendelse::Treff(record)) {
-                                return Ok(());
-                            }
-                            let til_offset = message.offset().saturating_add(1);
-                            if tilstander[indeks].treff >= sok.maks_treff
-                                && !fullfør(
-                                    &sok,
-                                    &consumer,
-                                    &mut tilstander,
-                                    &ut,
-                                    indeks,
-                                    til_offset,
-                                )
-                            {
-                                return Ok(());
-                            }
-                        }
-                        if !tilstander[indeks].ferdig
-                            && message.offset().saturating_add(1) >= tilstander[indeks].high
-                        {
-                            let high = tilstander[indeks].high;
-                            if !fullfør(&sok, &consumer, &mut tilstander, &ut, indeks, high) {
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
-                Some(Err(_)) => {
-                    send_feil_for_aktive(&sok, &ut, &mut tilstander);
-                    return Ok(());
-                }
-                None => {}
-            }
-
-            if ingen_melding || siste_sjekk.elapsed() >= Duration::from_millis(100) {
-                let Ok(posisjoner) = consumer.position() else {
-                    send_feil_for_aktive(&sok, &ut, &mut tilstander);
-                    return Ok(());
-                };
-                siste_sjekk = std::time::Instant::now();
-                for (indeks, topic) in sok.topics.iter().enumerate() {
-                    if tilstander[indeks].ferdig {
-                        continue;
-                    }
-                    let posisjon = posisjon_for(&posisjoner, topic, sok.partisjon);
-                    if let Offset::Offset(_) = posisjon {
-                        tilstander[indeks].posisjon = posisjon;
-                    }
-                    if nådd_slutten(posisjon, tilstander[indeks].high) {
-                        let til_offset = match posisjon {
-                            Offset::Offset(offset) => offset,
-                            _ => tilstander[indeks].high,
-                        };
-                        if !fullfør(&sok, &consumer, &mut tilstander, &ut, indeks, til_offset) {
-                            return Ok(());
-                        }
-                    }
-                }
-                if siste_fremdrift.elapsed() >= Duration::from_secs(2) {
-                    for (indeks, tilstand) in tilstander.iter().enumerate() {
-                        if tilstand.ferdig {
-                            continue;
-                        }
-                        let offset = match tilstand.posisjon {
-                            Offset::Offset(offset) => offset,
-                            _ => sok.fra_offset,
-                        };
-                        if !send(
-                            &ut,
-                            Hendelse::Fremdrift {
-                                indeks,
-                                offset,
-                                high: tilstand.high,
-                            },
-                        ) {
-                            return Ok(());
-                        }
-                    }
-                    siste_fremdrift = std::time::Instant::now();
-                }
-            }
-        }
-        Ok(())
-    })();
-    if resultat.is_err() {
-        warn!("Kafka-konsument kunne ikke lese topic-partisjon");
+    if let Err(feil) = skann_indre(&sok, &kafka_config, &avro, &ut, &handle, &mut tilstander) {
+        warn!(error = %feil, "Kafka-konsument kunne ikke lese topic-partisjon");
         send_feil_for_aktive(&sok, &ut, &mut tilstander);
     }
+}
+
+fn skann_indre(
+    sok: &Søk,
+    kafka_config: &KafkaConfig,
+    avro: &AvroDecoder<'static>,
+    ut: &mpsc::Sender<Hendelse>,
+    handle: &Handle,
+    tilstander: &mut [TopicSøk],
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut client_config: ClientConfig = kafka_config.rdkafka_client_config()?;
+    client_config
+        .set(
+            "group.id",
+            format!("paw-kafka-viewer-{}", uuid::Uuid::new_v4()),
+        )
+        .set("enable.auto.commit", "false");
+    let consumer: BaseConsumer = client_config.create()?;
+    let mut assignments = TopicPartitionList::new();
+    for (indeks, topic) in sok.topics.iter().enumerate() {
+        let (low, high) =
+            match consumer.fetch_watermarks(topic, sok.partisjon, Duration::from_secs(10)) {
+                Ok(watermarks) => watermarks,
+                Err(feil) => {
+                    warn!(topic, error = %feil, "Kunne ikke hente watermarks for topic");
+                    tilstander[indeks].ferdig = true;
+                    logg_ferdig(sok, indeks, sok.fra_offset, 0);
+                    if !send(ut, Hendelse::Feil { indeks }) {
+                        return Ok(());
+                    }
+                    continue;
+                }
+            };
+        let start = sok.fra_offset.max(low);
+        tilstander[indeks].high = high;
+        if start < high && sok.maks_treff > 0 {
+            assignments.add_partition_offset(topic, sok.partisjon, Offset::Offset(start))?;
+            tilstander[indeks].tildelt = true;
+        } else if !fullfør(sok, &consumer, tilstander, ut, indeks, high) {
+            return Ok(());
+        }
+    }
+    if !assignments.elements().is_empty() {
+        consumer.assign(&assignments)?;
+    }
+
+    let mut siste_sjekk = std::time::Instant::now();
+    let mut siste_fremdrift = std::time::Instant::now();
+    while tilstander.iter().any(|tilstand| !tilstand.ferdig) {
+        let resultat_poll = consumer.poll(Duration::from_millis(100));
+        let ingen_melding = resultat_poll.is_none();
+        match resultat_poll {
+            Some(Ok(message)) => {
+                let indeks = sok.topics.iter().position(|topic| topic == message.topic());
+                if let Some(indeks) = indeks
+                    && !tilstander[indeks].ferdig
+                {
+                    tilstander[indeks].skannet += 1;
+                    if let Some(record) = behandle_melding(&message, sok, avro, handle) {
+                        tilstander[indeks].treff += 1;
+                        if !send(ut, Hendelse::Treff(record)) {
+                            return Ok(());
+                        }
+                        let til_offset = message.offset().saturating_add(1);
+                        if tilstander[indeks].treff >= sok.maks_treff
+                            && !fullfør(sok, &consumer, tilstander, ut, indeks, til_offset)
+                        {
+                            return Ok(());
+                        }
+                    }
+                    if !tilstander[indeks].ferdig
+                        && message.offset().saturating_add(1) >= tilstander[indeks].high
+                    {
+                        let high = tilstander[indeks].high;
+                        if !fullfør(sok, &consumer, tilstander, ut, indeks, high) {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+            Some(Err(e)) => return Err(Box::new(e)),
+            None => {}
+        }
+
+        if ingen_melding || siste_sjekk.elapsed() >= Duration::from_millis(100) {
+            let posisjoner = consumer.position()?;
+            siste_sjekk = std::time::Instant::now();
+            for (indeks, topic) in sok.topics.iter().enumerate() {
+                if tilstander[indeks].ferdig {
+                    continue;
+                }
+                let posisjon = posisjon_for(&posisjoner, topic, sok.partisjon);
+                if let Offset::Offset(_) = posisjon {
+                    tilstander[indeks].posisjon = posisjon;
+                }
+                if nådd_slutten(posisjon, tilstander[indeks].high) {
+                    let til_offset = match posisjon {
+                        Offset::Offset(offset) => offset,
+                        _ => tilstander[indeks].high,
+                    };
+                    if !fullfør(sok, &consumer, tilstander, ut, indeks, til_offset) {
+                        return Ok(());
+                    }
+                }
+            }
+            if siste_fremdrift.elapsed() >= Duration::from_secs(2) {
+                for (indeks, tilstand) in tilstander.iter().enumerate() {
+                    if tilstand.ferdig {
+                        continue;
+                    }
+                    let offset = match tilstand.posisjon {
+                        Offset::Offset(offset) => offset,
+                        _ => sok.fra_offset,
+                    };
+                    if !send(
+                        ut,
+                        Hendelse::Fremdrift {
+                            indeks,
+                            offset,
+                            high: tilstand.high,
+                        },
+                    ) {
+                        return Ok(());
+                    }
+                }
+                siste_fremdrift = std::time::Instant::now();
+            }
+        }
+    }
+    Ok(())
 }
 
 enum Dekodet {
