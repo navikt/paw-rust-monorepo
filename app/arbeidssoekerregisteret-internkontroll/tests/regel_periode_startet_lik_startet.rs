@@ -28,6 +28,12 @@ fn periode(periode_id: Uuid) -> Periode {
     create_dummy_start_periode(FNR, periode_id, Some(rfc3339(TIDSPUNKT)))
 }
 
+fn korrigert_periode(periode_id: Uuid) -> Periode {
+    let mut periode = periode(periode_id);
+    periode.startet.utfoert_av.id = "Z123456".into();
+    periode
+}
+
 fn regel() -> Vec<Box<dyn Regel>> {
     vec![Box::new(PeriodeStartetLikStartet)]
 }
@@ -62,6 +68,36 @@ async fn like_gir_ikke_funn_uansett_rekkefoelge() {
             "startet først: {startet_foerst}"
         );
     }
+}
+
+#[tokio::test]
+async fn senere_periode_startet_etter_korrigering_er_ikke_relevant() {
+    let app = TestApp::start().await;
+    let id = Uuid::new_v4();
+    app.les_inn(Melding::ny(startet(id)).tidspunkt_ms(T)).await;
+    app.les_inn(Melding::ny(periode(id)).tidspunkt_ms(T + 10))
+        .await;
+    app.kjor_regler(regel()).await;
+    assert!(app.funn().await.is_empty());
+
+    app.les_inn(Melding::ny(korrigert_periode(id)).tidspunkt_ms(T + 20))
+        .await;
+    app.kjor_regler(regel()).await;
+    assert!(app.funn().await.is_empty());
+}
+
+#[tokio::test]
+async fn opprinnelig_hendelse_startet_er_ok_etter_korrigering() {
+    let app = TestApp::start().await;
+    let id = Uuid::new_v4();
+    app.les_inn(Melding::ny(startet(id)).tidspunkt_ms(T)).await;
+    app.les_inn(Melding::ny(periode(id)).tidspunkt_ms(T + 10))
+        .await;
+    app.les_inn(Melding::ny(korrigert_periode(id)).tidspunkt_ms(T + 20))
+        .await;
+
+    app.kjor_regler(regel()).await;
+    assert!(app.funn().await.is_empty());
 }
 
 #[tokio::test]

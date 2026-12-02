@@ -39,7 +39,7 @@ impl Regel for PeriodeStartetLikStartet {
     }
 
     fn versjon(&self) -> Regelversjon {
-        Regelversjon::new(2)
+        Regelversjon::new(3)
     }
 
     fn nivaa(&self) -> Nivaa {
@@ -65,6 +65,31 @@ impl Regel for PeriodeStartetLikStartet {
             let Some(periode_id) = melding.periode_id else {
                 return Ok(Vurdering::IkkeRelevant);
             };
+            if melding.meldingstype == Some(Meldingstype::PeriodeStartet) {
+                let finnes_tidligere: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                        SELECT 1
+                        FROM record_metadata naa
+                        JOIN record_metadata tidligere
+                          ON tidligere.periode_id = naa.periode_id
+                         AND tidligere.meldingstype = $2
+                         AND tidligere.topic_id = naa.topic_id
+                         AND tidligere.record_partition = naa.record_partition
+                         AND tidligere.record_offset < naa.record_offset
+                        WHERE naa.id = $1
+                    )",
+                )
+                .bind(rad.record_metadata_id)
+                .bind(Meldingstype::PeriodeStartet)
+                .fetch_one(&mut *conn)
+                .await?;
+                if finnes_tidligere {
+                    // Senere PeriodeStartet er oppdateringer, for eksempel korrigeringer fra
+                    // sync-jobben med ny utført av og tidspunkt fra kilde, men opprinnelig
+                    // tidspunkt. Denne regelen sjekker bare den første.
+                    return Ok(Vurdering::IkkeRelevant);
+                }
+            }
             let (motpart_topic, motpart_type) = match melding.meldingstype {
                 Some(Meldingstype::HendelseStartet) => {
                     (Topic::Periode, Meldingstype::PeriodeStartet)
