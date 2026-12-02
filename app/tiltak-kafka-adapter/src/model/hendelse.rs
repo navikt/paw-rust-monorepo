@@ -43,7 +43,7 @@ mod tests {
                 "sluttDato": null,
                 "opprettetTidspunkt": "2026-01-01T00:00:00Z",
                 "oppdatertTidspunkt": "2026-01-02T00:00:00Z",
-                "id": "tiltak-id",
+                "id": "65933068-c91a-4b2c-a143-042715bdb1bb",
                 "tittel": "Arbeidstrening",
                 "tiltakstype": {"tiltakskode": "ARBEIDSTRENING", "navn": "Arbeidstrening"},
                 "status": "GJENNOMFORES",
@@ -75,7 +75,7 @@ mod tests {
 
         assert_eq!(json["periodeId"], periode_id.to_string());
         assert_eq!(json["historikk"][0]["type"], "TeamTiltakAvtale");
-        assert_eq!(json["historikk"][0]["id"], "tiltak-id");
+        assert_eq!(json["historikk"][0]["id"], "65933068-c91a-4b2c-a143-042715bdb1bb");
     }
 
     #[test]

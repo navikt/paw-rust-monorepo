@@ -9,6 +9,7 @@ use std::sync::Arc;
 use texas_client::response::TokenResponse;
 use texas_client::token_client::M2MTokenClient;
 use token_client_stub::TokenClientStub;
+use uuid::Uuid;
 
 fn client(url: String) -> MulighetsrommetClient {
     MulighetsrommetClient::from_config(
@@ -47,11 +48,12 @@ async fn sends_identities_and_bearer_token_and_reads_history() {
                     "norskIdent": "01017012345",
                     "opprettetTidspunkt": "2026-01-01T00:00:00Z",
                     "oppdatertTidspunkt": "2026-01-02T00:00:00Z",
-                    "id": "avtale-id",
+                    "id": "33db07b1-f24d-4147-b24e-4cc737733d25",
                     "tittel": "Arbeidstrening",
                     "tiltakstype": {"tiltakskode": "ARBEIDSTRENING", "navn": "Arbeidstrening"},
                     "status": "GJENNOMFORES",
-                    "arbeidsgiver": {"organisasjonsnummer": "123456789"}
+                    "arbeidsgiver": {"organisasjonsnummer": "123456789"},
+                    "opphav": "TEAM_TILTAK"
                 }]
             })
             .to_string(),
@@ -68,7 +70,7 @@ async fn sends_identities_and_bearer_token_and_reads_history() {
     let Deltakelse::TeamTiltakAvtale(avtale) = &response.historikk[0] else {
         panic!("Forventet TeamTiltakAvtale");
     };
-    assert_eq!(avtale.id, "avtale-id");
+    assert_eq!(avtale.id, Uuid::parse_str("33db07b1-f24d-4147-b24e-4cc737733d25").expect("Malformed ID"));
     assert_eq!(avtale.status, TeamTiltakStatus::Gjennomfores);
     mock.assert_async().await;
 }

@@ -4,7 +4,7 @@ use mockito::{Matcher, Mock, Server, ServerGuard};
 use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
 use mulighetsrommet::vo::{
     Deltakelse, TeamTiltakAvtale, TeamTiltakStatus, TeamTiltakTiltakskode, TeamTiltakTiltakstype,
-    Virksomhet,
+    TiltakshistorikkOpphav, Virksomhet,
 };
 use paw_kafka_key_gen_api_mock::{
     KafkaKeyGenMockExchange, KafkaKeyGenMockGuard, KafkaKeyGenMockResponse,
@@ -205,9 +205,9 @@ fn create_team_tiltak_avtale(identitetsnummer: String) -> Deltakelse {
         norsk_ident: identitetsnummer.into(),
         start_dato: None,
         slutt_dato: None,
-        opprettet_tidspunkt: Utc::now().to_string(),
-        oppdatert_tidspunkt: Utc::now().to_string(),
-        id: Uuid::new_v4().to_string(),
+        opprettet_tidspunkt: Utc::now(),
+        oppdatert_tidspunkt: Utc::now(),
+        id: Uuid::new_v4(),
         tittel: "Team Tiltak Avtale".to_string(),
         tiltakstype: TeamTiltakTiltakstype {
             tiltakskode: TeamTiltakTiltakskode::Arbeidstrening,
@@ -220,6 +220,6 @@ fn create_team_tiltak_avtale(identitetsnummer: String) -> Deltakelse {
             organisasjonsnummer: "123456789".to_string(),
             navn: Some("Testbedrift".to_string()),
         },
-        opphav: None,
+        opphav: TiltakshistorikkOpphav::TeamTiltak,
     })
 }

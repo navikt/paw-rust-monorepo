@@ -6,7 +6,7 @@ pub fn kontrollrader(historikk: &[Deltakelse]) -> Vec<TiltakDeltakelseRow> {
         .iter()
         .map(|d| TiltakDeltakelseRow {
             deltakelse_id: d.id().to_string(),
-            oppdatert_tidspunkt: d.oppdatert_tidspunkt().to_string(),
+            oppdatert_tidspunkt: d.oppdatert_tidspunkt().to_rfc3339(),
         })
         .collect()
 }
@@ -24,9 +24,11 @@ pub fn er_endret(lagret: &[TiltakDeltakelseRow], historikk: &[Deltakelse]) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{DateTime, Utc};
     use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
+    use uuid::Uuid;
 
-    fn deltakelse(id: &str, oppdatert: &str) -> Deltakelse {
+    fn deltakelse(id: &Uuid, oppdatert: &DateTime<Utc>) -> Deltakelse {
         serde_json::from_value::<TiltakshistorikkV1Response>(serde_json::json!({
             "historikk": [{
                 "type": "TeamTiltakAvtale",
@@ -34,7 +36,7 @@ mod tests {
                 "startDato": null,
                 "sluttDato": null,
                 "opprettetTidspunkt": "2026-01-01T00:00:00Z",
-                "oppdatertTidspunkt": oppdatert,
+                "oppdatertTidspunkt": oppdatert.to_rfc3339(),
                 "id": id,
                 "tittel": "Arbeidstrening",
                 "tiltakstype": {"tiltakskode": "ARBEIDSTRENING", "navn": "Arbeidstrening"},
@@ -50,11 +52,17 @@ mod tests {
         .remove(0)
     }
 
-    fn rad(id: &str, oppdatert: &str) -> TiltakDeltakelseRow {
+    fn rad(id: &Uuid, oppdatert: &DateTime<Utc>) -> TiltakDeltakelseRow {
         TiltakDeltakelseRow {
             deltakelse_id: id.to_string(),
-            oppdatert_tidspunkt: oppdatert.to_string(),
+            oppdatert_tidspunkt: oppdatert.to_rfc3339(),
         }
+    }
+
+    fn utc(s: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(s)
+            .expect("Malformed timestamp")
+            .to_utc()
     }
 
     const T1: &str = "2026-01-01T00:00:00Z";
@@ -62,8 +70,12 @@ mod tests {
 
     #[test]
     fn kontrollrader_henter_id_og_tidspunkt() {
-        let rader = kontrollrader(&[deltakelse("a", T1), deltakelse("b", T2)]);
-        assert_eq!(rader, vec![rad("a", T1), rad("b", T2)]);
+        let id_a = Uuid::new_v4();
+        let id_b = Uuid::new_v4();
+        let time_a = utc(T1);
+        let time_b = utc(T2);
+        let rader = kontrollrader(&[deltakelse(&id_a, &time_a), deltakelse(&id_b, &time_b)]);
+        assert_eq!(rader, vec![rad(&id_a, &time_a), rad(&id_b, &time_b)]);
     }
 
     #[test]
@@ -75,54 +87,73 @@ mod tests {
     #[test]
     #[ignore = "rød sone: implementer er_endret"]
     fn lik_mengde_er_uendret_uavhengig_av_rekkefoelge() {
-        let lagret = [rad("a", T1), rad("b", T2)];
-        let historikk = [deltakelse("b", T2), deltakelse("a", T1)];
+        let id_a = Uuid::new_v4();
+        let id_b = Uuid::new_v4();
+        let time_a = utc(T1);
+        let time_b = utc(T2);
+        let lagret = [rad(&id_a, &time_a), rad(&id_b, &time_b)];
+        let historikk = [deltakelse(&id_b, &time_b), deltakelse(&id_a, &time_a)];
         assert!(!er_endret(&lagret, &historikk));
     }
 
     #[test]
     #[ignore = "rød sone: implementer er_endret"]
     fn ny_deltakelse_er_endret() {
-        let lagret = [rad("a", T1)];
-        let historikk = [deltakelse("a", T1), deltakelse("b", T1)];
+        let id_a = Uuid::new_v4();
+        let id_b = Uuid::new_v4();
+        let time_a = utc(T1);
+        let lagret = [rad(&id_a, &time_a)];
+        let historikk = [deltakelse(&id_a, &time_a), deltakelse(&id_b, &time_a)];
         assert!(er_endret(&lagret, &historikk));
     }
 
     #[test]
     #[ignore = "rød sone: implementer er_endret"]
     fn nytt_tidspunkt_er_endret() {
-        let lagret = [rad("a", T1)];
-        let historikk = [deltakelse("a", T2)];
+        let id_a = Uuid::new_v4();
+        let time_a = utc(T1);
+        let time_b = utc(T2);
+        let lagret = [rad(&id_a, &time_a)];
+        let historikk = [deltakelse(&id_a, &time_b)];
         assert!(er_endret(&lagret, &historikk));
     }
 
     #[test]
     #[ignore = "rød sone: implementer er_endret"]
     fn forsvunnet_deltakelse_er_endret() {
-        let lagret = [rad("a", T1), rad("b", T1)];
-        let historikk = [deltakelse("a", T1)];
+        let id_a = Uuid::new_v4();
+        let id_b = Uuid::new_v4();
+        let time_a = utc(T1);
+        let lagret = [rad(&id_a, &time_a), rad(&id_b, &time_a)];
+        let historikk = [deltakelse(&id_a, &time_a)];
         assert!(er_endret(&lagret, &historikk));
     }
 
     #[test]
     #[ignore = "rød sone: implementer er_endret"]
     fn alt_forsvunnet_er_endret() {
-        let lagret = [rad("a", T1)];
+        let id_a = Uuid::new_v4();
+        let time_a = utc(T1);
+        let lagret = [rad(&id_a, &time_a)];
         assert!(er_endret(&lagret, &[]));
     }
 
     #[test]
     #[ignore = "rød sone: implementer er_endret"]
     fn foerste_synk_med_historikk_er_endret() {
-        let historikk = [deltakelse("a", T1)];
+        let id_a = Uuid::new_v4();
+        let time_a = utc(T1);
+        let historikk = [deltakelse(&id_a, &time_a)];
         assert!(er_endret(&[], &historikk));
     }
 
     #[test]
     #[ignore = "rød sone: implementer er_endret"]
     fn samme_id_to_ganger_i_responsen_gir_ikke_falsk_endring() {
-        let lagret = [rad("a", T1)];
-        let historikk = [deltakelse("a", T1), deltakelse("a", T1)];
+        let id_a = Uuid::new_v4();
+        let time_a = utc(T1);
+        let lagret = [rad(&id_a, &time_a)];
+        let historikk = [deltakelse(&id_a, &time_a), deltakelse(&id_a, &time_a)];
         assert!(!er_endret(&lagret, &historikk));
     }
 }
