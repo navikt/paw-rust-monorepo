@@ -183,19 +183,20 @@ async fn søk(
         let mut records = Vec::new();
         let mut totalt_skannet = 0;
         while let Some(hendelse) = hendelser.recv().await {
-            if let Hendelse::Treff(record) = hendelse {
-                records.push(record);
-                continue;
-            }
-            let indeks = match &hendelse {
-                Hendelse::Ferdig {
+            let (indeks, hendelse) = match hendelse {
+                Hendelse::Treff(record) => {
+                    records.push(record);
+                    continue;
+                }
+                event @ Hendelse::Ferdig {
                     indeks, skannet, ..
                 } => {
                     totalt_skannet += skannet;
-                    *indeks
+                    (indeks, event)
                 }
-                Hendelse::Fremdrift { indeks, .. } | Hendelse::Feil { indeks } => *indeks,
-                Hendelse::Treff(_) => continue,
+                event @ (Hendelse::Fremdrift { indeks, .. } | Hendelse::Feil { indeks }) => {
+                    (indeks, event)
+                }
             };
             let navn = topics.get(indeks).map_or("", String::as_str);
             if tx
@@ -213,18 +214,16 @@ async fn søk(
 }
 
 fn stream_response(prefix: String, events: mpsc::Receiver<String>) -> Response {
-    let stream = stream::once(async move { Ok::<_, Infallible>(prefix) }).chain(stream::unfold(
-        (events, false),
-        |(mut receiver, done)| async move {
-            if done {
-                return None;
-            }
-            match receiver.recv().await {
-                Some(fragment) => Some((Ok::<_, Infallible>(fragment), (receiver, false))),
-                None => Some((Ok(vis::sideslutt().into()), (receiver, true))),
-            }
-        },
-    ));
+    let stream = stream::once(async move { Ok::<_, Infallible>(prefix) })
+        .chain(stream::unfold(events, |mut receiver| async move {
+            receiver
+                .recv()
+                .await
+                .map(|fragment| (Ok::<_, Infallible>(fragment), receiver))
+        }))
+        .chain(stream::once(async {
+            Ok::<_, Infallible>(vis::sideslutt().into())
+        }));
     Response::builder()
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .body(Body::from_stream(stream))
