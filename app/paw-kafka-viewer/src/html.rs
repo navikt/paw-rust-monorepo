@@ -160,6 +160,14 @@ pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
     .into_string()
 }
 
+pub fn side_start(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
+    let mut hel = side(topics, p, tema);
+    if hel.ends_with(sideslutt()) {
+        hel.truncate(hel.len() - sideslutt().len());
+    }
+    hel
+}
+
 fn record_html(record: &RåRecord) -> Markup {
     html! {
         details class="treff" {
@@ -264,4 +272,22 @@ pub fn css() -> &'static str {
         css
     });
     &CSS_MED_FREMDRIFT
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Tema, side, side_start, sideslutt};
+    use crate::web::Søkeparam;
+
+    #[test]
+    fn side_start_sammen_med_sideslutt_gir_hel_side() {
+        let topics = vec!["topic".to_string()];
+        let param = Søkeparam::default();
+        let start = side_start(&topics, &param, Tema::Auto);
+
+        assert_eq!(
+            format!("{start}{}", sideslutt()),
+            side(&topics, &param, Tema::Auto)
+        );
+    }
 }

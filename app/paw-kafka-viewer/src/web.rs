@@ -167,11 +167,7 @@ async fn søk(
         "regex" => Filter::Regex(bygg_regex(&param.regex)?),
         _ => return Err(StatusCode::BAD_REQUEST),
     };
-    let initial = vis::side(&state.gyldige_topics, &param, tema(&headers));
-    let prefix = initial
-        .strip_suffix(vis::sideslutt())
-        .unwrap_or(&initial)
-        .to_owned();
+    let prefix = vis::side_start(&state.gyldige_topics, &param, tema(&headers));
     let (tx, rx) = mpsc::channel(24);
     let start = Instant::now();
     let topics = param.topics.clone();
