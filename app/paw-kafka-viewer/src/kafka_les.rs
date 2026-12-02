@@ -337,26 +337,37 @@ fn skann(
             let ingen_melding = resultat_poll.is_none();
             match resultat_poll {
                 Some(Ok(message)) => {
-                    let treff = sok
-                        .topics
-                        .iter()
-                        .position(|topic| topic == message.topic())
-                        .filter(|&indeks| !tilstander[indeks].ferdig)
-                        .and_then(|indeks| {
-                            tilstander[indeks].skannet += 1;
-                            behandle_melding(&message, &sok, &avro, &handle)
-                                .map(|record| (indeks, record))
-                        });
-                    if let Some((indeks, record)) = treff {
-                        tilstander[indeks].treff += 1;
-                        if !send(&ut, Hendelse::Treff(record)) {
-                            return Ok(());
+                    let indeks = sok.topics.iter().position(|topic| topic == message.topic());
+                    if let Some(indeks) = indeks
+                        && !tilstander[indeks].ferdig
+                    {
+                        tilstander[indeks].skannet += 1;
+                        if let Some(record) = behandle_melding(&message, &sok, &avro, &handle) {
+                            tilstander[indeks].treff += 1;
+                            if !send(&ut, Hendelse::Treff(record)) {
+                                return Ok(());
+                            }
+                            let til_offset = message.offset().saturating_add(1);
+                            if tilstander[indeks].treff >= sok.maks_treff
+                                && !fullfør(
+                                    &sok,
+                                    &consumer,
+                                    &mut tilstander,
+                                    &ut,
+                                    indeks,
+                                    til_offset,
+                                )
+                            {
+                                return Ok(());
+                            }
                         }
-                        let til_offset = message.offset().saturating_add(1);
-                        if tilstander[indeks].treff >= sok.maks_treff
-                            && !fullfør(&sok, &consumer, &mut tilstander, &ut, indeks, til_offset)
+                        if !tilstander[indeks].ferdig
+                            && message.offset().saturating_add(1) >= tilstander[indeks].high
                         {
-                            return Ok(());
+                            let high = tilstander[indeks].high;
+                            if !fullfør(&sok, &consumer, &mut tilstander, &ut, indeks, high) {
+                                return Ok(());
+                            }
                         }
                     }
                 }
