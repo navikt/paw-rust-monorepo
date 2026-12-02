@@ -241,7 +241,7 @@ fn behandle_melding(
 
     let dekodet_verdi = handle.block_on(dekod(message.payload(), avro));
     if let Filter::Regex(regex) = &sok.filter
-        && !regex.is_match(dekodet_verdi.søketekst())
+        && !regex.is_match(&dekodet_verdi.søketekst())
     {
         return None;
     }
@@ -424,22 +424,26 @@ fn skann(
 }
 
 enum Dekodet {
-    Avro { søketekst: String, pretty: String },
+    Avro(serde_json::Value),
     Tekst(String),
     Rå(String),
 }
 
 impl Dekodet {
-    fn søketekst(&self) -> &str {
+    fn søketekst(&self) -> std::borrow::Cow<'_, str> {
         match self {
-            Self::Avro { søketekst, .. } => søketekst,
-            Self::Tekst(tekst) | Self::Rå(tekst) => tekst,
+            Self::Avro(json) => json.as_str().map_or_else(
+                || std::borrow::Cow::Owned(serde_json::to_string(json).unwrap_or_default()),
+                std::borrow::Cow::Borrowed,
+            ),
+            Self::Tekst(tekst) | Self::Rå(tekst) => std::borrow::Cow::Borrowed(tekst),
         }
     }
 
     fn visning(self) -> String {
         match self {
-            Self::Avro { pretty, .. } | Self::Rå(pretty) => pretty,
+            Self::Avro(json) => serde_json::to_string_pretty(&json).unwrap_or_default(),
+            Self::Rå(pretty) => pretty,
             Self::Tekst(tekst) => serde_json::from_str::<serde_json::Value>(&tekst)
                 .ok()
                 .and_then(|json| serde_json::to_string_pretty(&json).ok())
@@ -456,9 +460,7 @@ async fn dekod(bytes: Option<&[u8]>, avro: &AvroDecoder<'static>) -> Dekodet {
         if let Ok(decoded) = avro.decode(Some(bytes)).await
             && let Ok(json) = serde_json::Value::try_from(decoded.value)
         {
-            let pretty = serde_json::to_string_pretty(&json).unwrap_or_default();
-            let søketekst = json.as_str().map_or_else(|| pretty.clone(), str::to_owned);
-            return Dekodet::Avro { søketekst, pretty };
+            return Dekodet::Avro(json);
         }
         return Dekodet::Rå("[Avro-dekoding feilet]".into());
     }
@@ -512,5 +514,16 @@ mod tester {
         assert!(nådd_slutten(Offset::Offset(10), 10));
         assert!(!nådd_slutten(Offset::Offset(9), 10));
         assert!(!nådd_slutten(Offset::Invalid, 10));
+    }
+
+    #[test]
+    fn dekodet_soeketekst_og_visning() {
+        let objekt = Dekodet::Avro(serde_json::json!({"melding": "hei"}));
+        assert_eq!(objekt.søketekst(), r#"{"melding":"hei"}"#);
+        assert_eq!(objekt.visning(), "{\n  \"melding\": \"hei\"\n}");
+
+        let streng = Dekodet::Avro(serde_json::Value::String("hei".into()));
+        assert_eq!(streng.søketekst(), "hei");
+        assert_eq!(streng.visning(), "\"hei\"");
     }
 }
