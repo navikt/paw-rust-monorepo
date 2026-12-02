@@ -1,19 +1,17 @@
+use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
 use mulighetsrommet::vo::deltakelse::Deltakelse;
 use serde::Serialize;
 use std::fmt;
-use uuid::Uuid;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TiltakshistorikkHendelse {
-    pub periode_id: Uuid,
     pub historikk: Vec<Deltakelse>,
 }
 
 impl fmt::Debug for TiltakshistorikkHendelse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TiltakshistorikkHendelse")
-            .field("periode_id", &self.periode_id)
             .field("antall_deltakelser", &self.historikk.len())
             .finish()
     }
@@ -22,6 +20,14 @@ impl fmt::Debug for TiltakshistorikkHendelse {
 impl TiltakshistorikkHendelse {
     pub fn payload(&self) -> serde_json::Result<Vec<u8>> {
         serde_json::to_vec(self)
+    }
+}
+
+impl From<TiltakshistorikkV1Response> for TiltakshistorikkHendelse {
+    fn from(value: TiltakshistorikkV1Response) -> Self {
+        Self {
+            historikk: value.historikk,
+        }
     }
 }
 
@@ -65,15 +71,12 @@ mod tests {
 
     #[test]
     fn payload_har_periode_id_og_historikk() {
-        let periode_id = Uuid::new_v4();
         let hendelse = TiltakshistorikkHendelse {
-            periode_id,
             historikk: historikk(),
         };
 
         let json: serde_json::Value = serde_json::from_slice(&hendelse.payload().unwrap()).unwrap();
 
-        assert_eq!(json["periodeId"], periode_id.to_string());
         assert_eq!(json["historikk"][0]["type"], "TeamTiltakAvtale");
         assert_eq!(json["historikk"][0]["id"], "65933068-c91a-4b2c-a143-042715bdb1bb");
     }
@@ -81,7 +84,6 @@ mod tests {
     #[test]
     fn debug_viser_ikke_innhold() {
         let hendelse = TiltakshistorikkHendelse {
-            periode_id: Uuid::new_v4(),
             historikk: historikk(),
         };
 

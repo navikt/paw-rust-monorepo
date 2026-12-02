@@ -1,17 +1,17 @@
 use crate::config::AppConfig;
-use crate::kafka::publisher::TiltakshistorikkPublisher;
+use crate::kafka::producer::HendelseProducer;
 use crate::logic::batch::tiltak_synk::TiltakSynkJobb;
 use std::sync::Arc;
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use uuid::Uuid;
 
-pub fn tiltak_synk_task<P>(
+pub fn tiltak_synk_task<S>(
     config: Arc<AppConfig>,
-    jobb: Arc<TiltakSynkJobb<P>>,
+    jobb: Arc<TiltakSynkJobb<S>>,
 ) -> JoinHandle<anyhow::Result<()>>
 where
-    P: TiltakshistorikkPublisher + Send + Sync + 'static,
+    S: HendelseProducer + Send + Sync + 'static,
 {
     tokio::spawn(async move {
         if !config.synk.aktivert {

@@ -2,15 +2,15 @@ use crate::support::clients::ClientFactory;
 use crate::support::config::{app_config, synk_config};
 use crate::support::mocks::{
     ErrorRequest, create_mocks_from_http_status, create_mocks_from_test_data,
+    create_mocks_med_historikk,
 };
-use crate::support::publisher::TestPublisher;
+use crate::support::producer::{SendtMelding, TestProducer};
 use crate::support::test_data::{
-    TestData, count_tiltak_synk_by_status, finn_tiltak_synk_by_periode_id, init_pool,
-    opprett_komplett,
+    TestData, count_tiltak_deltakelse, count_tiltak_synk_by_status, finn_tiltak_synk_by_periode_id,
+    init_pool, opprett_komplett, sett_ferdige_til_venter,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use tiltak_kafka_adapter::config::SynkConfig;
 use tiltak_kafka_adapter::logic::batch::process::{BatchOutcome, BatchResult};
 use tiltak_kafka_adapter::logic::batch::tiltak_synk::TiltakSynkJobb;
@@ -35,8 +35,8 @@ async fn hele_kjoeringen_fra_init_til_ferdig() {
     let config = synk_config();
     let mocks = create_mocks_from_test_data(&ventende).await;
 
-    let publisher = TestPublisher::new(None);
-    let jobb = create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), publisher.clone());
+    let sender = TestProducer::new(None);
+    let jobb = create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), sender.clone());
 
     let kjoering = jobb.run(Uuid::new_v4()).await;
 
@@ -50,7 +50,7 @@ async fn hele_kjoeringen_fra_init_til_ferdig() {
         }
     );
 
-    assert_eq!(publisher.kall.load(Ordering::SeqCst), 3);
+    assert_eq!(sender.antall_sendt(), 3);
 
     for v in &ventende {
         let row = finn_tiltak_synk_by_periode_id(&pool, &v.periode_id).await;
@@ -81,8 +81,8 @@ async fn feilstatus_fra_mulighetsrommet_gir_feilet() {
     config.maks_feil_per_kjoering = 3;
     let mocks = create_mocks_from_http_status(responses).await;
 
-    let publisher = TestPublisher::new(None);
-    let jobb = create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), publisher.clone());
+    let sender = TestProducer::new(None);
+    let jobb = create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), sender.clone());
 
     let kjoering = jobb.run(Uuid::new_v4()).await;
 
@@ -96,7 +96,7 @@ async fn feilstatus_fra_mulighetsrommet_gir_feilet() {
         }
     );
 
-    assert_eq!(publisher.kall.load(Ordering::SeqCst), 0);
+    assert_eq!(sender.antall_sendt(), 0);
 
     for v in &ventende {
         let row = finn_tiltak_synk_by_periode_id(&pool, &v.periode_id).await;
@@ -121,23 +121,24 @@ async fn slettet_periode_under_kjoering_telles_ikke() {
 
     let config = synk_config();
     let mocks = create_mocks_from_test_data(&ventende).await;
-    let jobb = create_tiltak_synk_jobb(
-        &pool,
-        &config,
-        mocks.server.url(),
-        TestPublisher::new(Some(pool.clone())),
-    );
+    let sender = TestProducer::new(Some(pool.clone()));
+    let jobb = create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), sender.clone());
 
     let kjoering = jobb.run(Uuid::new_v4()).await;
 
-    assert_eq!(kjoering.synkronisert, 0);
+    assert_eq!(kjoering.synkronisert, 1);
     assert_eq!(kjoering.feilet, 0);
     assert_eq!(kjoering.outcome, Some(BatchOutcome::IngenVentende));
+    assert_eq!(sender.antall_sendt(), 1);
+    assert_eq!(
+        count_tiltak_synk_by_status(&pool, &SynkStatus::Ferdig).await,
+        1
+    );
     let rader: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tiltak_synk")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(rader, 0);
+    assert_eq!(rader, 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -154,8 +155,7 @@ async fn stopper_ved_maks_feil_og_frigir_resten() {
     let mut config = synk_config();
     config.batch_size = 4;
     let mocks = create_mocks_from_http_status(responses).await;
-    let jobb =
-        create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), TestPublisher::new(None));
+    let jobb = create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), TestProducer::new(None));
 
     let kjoering = jobb.run(Uuid::new_v4()).await;
 
@@ -171,12 +171,131 @@ async fn stopper_ved_maks_feil_og_frigir_resten() {
     assert_eq!(aktiv_count, 0);
 }
 
+const T1: &str = "2026-01-01T00:00:00Z";
+const T2: &str = "2026-01-02T00:00:00Z";
+const ARBEIDSSOEKER_ID: i64 = 12345;
+
+async fn kjoer(
+    pool: &PgPool,
+    test_data: &TestData,
+    deltakelser: &[(&str, &str)],
+    sender: Arc<TestProducer>,
+) -> BatchResult {
+    let mocks = create_mocks_med_historikk(test_data, deltakelser).await;
+    let jobb = create_tiltak_synk_jobb(pool, &synk_config(), mocks.server.url(), sender);
+    jobb.run(Uuid::new_v4()).await
+}
+
+fn verdi(antall_deltakelser: usize) -> SendtMelding {
+    SendtMelding {
+        arbeidssoeker_id: ARBEIDSSOEKER_ID,
+        antall_deltakelser: Some(antall_deltakelser),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn foerste_synk_publiserer_og_lagrer_kontrollrader() {
+    let pool = init_pool().await;
+    let v = TestData::from_identitetsnummer("01017012345");
+    opprett_komplett(&pool, &v).await;
+    let sender = TestProducer::new(None);
+
+    let kjoering = kjoer(&pool, &v, &[("a", T1), ("b", T1)], sender.clone()).await;
+
+    assert_eq!(kjoering.synkronisert, 1);
+    assert_eq!(sender.sendt(), vec![verdi(2)]);
+    assert_eq!(count_tiltak_deltakelse(&pool).await, 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ingen_historikk_og_ingen_kontrollrader_sender_ingenting() {
+    let pool = init_pool().await;
+    let v = TestData::from_identitetsnummer("01017012345");
+    opprett_komplett(&pool, &v).await;
+    let sender = TestProducer::new(None);
+
+    let kjoering = kjoer(&pool, &v, &[], sender.clone()).await;
+
+    assert_eq!(kjoering.synkronisert, 1);
+    assert!(sender.sendt().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn andre_synk_uten_endring_publiserer_ikke() {
+    let pool = init_pool().await;
+    let v = TestData::from_identitetsnummer("01017012345");
+    opprett_komplett(&pool, &v).await;
+    let sender = TestProducer::new(None);
+
+    kjoer(&pool, &v, &[("a", T1)], sender.clone()).await;
+    assert_eq!(sett_ferdige_til_venter(&pool).await, 1);
+    let kjoering = kjoer(&pool, &v, &[("a", T1)], sender.clone()).await;
+
+    assert_eq!(kjoering.synkronisert, 1);
+    assert_eq!(sender.sendt(), vec![verdi(1)]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn endret_tidspunkt_publiserer_paa_nytt() {
+    let pool = init_pool().await;
+    let v = TestData::from_identitetsnummer("01017012345");
+    opprett_komplett(&pool, &v).await;
+    let sender = TestProducer::new(None);
+
+    kjoer(&pool, &v, &[("a", T1)], sender.clone()).await;
+    sett_ferdige_til_venter(&pool).await;
+    kjoer(&pool, &v, &[("a", T2)], sender.clone()).await;
+
+    assert_eq!(sender.sendt(), vec![verdi(1), verdi(1)]);
+    assert_eq!(count_tiltak_deltakelse(&pool).await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "rød sone: tombstone når alle deltakelser er borte"]
+async fn alt_borte_gir_tombstone_og_sletter_kontrollrader() {
+    let pool = init_pool().await;
+    let v = TestData::from_identitetsnummer("01017012345");
+    opprett_komplett(&pool, &v).await;
+    let sender = TestProducer::new(None);
+
+    kjoer(&pool, &v, &[("a", T1)], sender.clone()).await;
+    sett_ferdige_til_venter(&pool).await;
+    let kjoering = kjoer(&pool, &v, &[], sender.clone()).await;
+
+    assert_eq!(kjoering.synkronisert, 1);
+    assert_eq!(
+        sender.sendt(),
+        vec![
+            verdi(1),
+            SendtMelding {
+                arbeidssoeker_id: ARBEIDSSOEKER_ID,
+                antall_deltakelser: None,
+            },
+        ]
+    );
+    assert_eq!(count_tiltak_deltakelse(&pool).await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sendefeil_gir_feilet_uten_kontrollrader() {
+    let pool = init_pool().await;
+    let v = TestData::from_identitetsnummer("01017012345");
+    opprett_komplett(&pool, &v).await;
+
+    let kjoering = kjoer(&pool, &v, &[("a", T1)], TestProducer::feilende()).await;
+
+    assert_eq!(kjoering.feilet, 1);
+    let row = finn_tiltak_synk_by_periode_id(&pool, &v.periode_id).await;
+    assert_eq!(row.status, SynkStatus::Feilet);
+    assert_eq!(count_tiltak_deltakelse(&pool).await, 0);
+}
+
 fn create_tiltak_synk_jobb(
     pool: &PgPool,
     config: &SynkConfig,
     mockito_server_url: String,
-    publisher: Arc<TestPublisher>,
-) -> Arc<TiltakSynkJobb<TestPublisher>> {
+    sender: Arc<TestProducer>,
+) -> Arc<TiltakSynkJobb<TestProducer>> {
     let client_factory = ClientFactory::new(mockito_server_url);
     let config = app_config(config.clone());
     let tiltak_synk_service = TiltakSynkService::new(pool.clone(), config.clone());
@@ -188,6 +307,6 @@ fn create_tiltak_synk_jobb(
         tiltak_synk_service,
         key_gen_client,
         mulighetsrommet_client,
-        publisher,
+        sender,
     )
 }

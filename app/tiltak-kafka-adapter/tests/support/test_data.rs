@@ -5,7 +5,7 @@ use tiltak_kafka_adapter::model::dao::arbeidssoeker::ArbeidssoekerRow;
 use tiltak_kafka_adapter::model::dao::tiltak_synk::{
     BatchTiltakSynkRow, Betingelse, TiltakSynkRow, select_batch,
 };
-use tiltak_kafka_adapter::model::dao::{arbeidssoeker, tiltak_synk};
+use tiltak_kafka_adapter::model::dao::{arbeidssoeker, tiltak_deltakelse, tiltak_synk};
 use tiltak_kafka_adapter::model::status::SynkStatus;
 use uuid::Uuid;
 
@@ -182,9 +182,10 @@ pub async fn oppdater_status(
     nullstill_feil: bool,
 ) -> u64 {
     let mut tx = pool.begin().await.expect("Kunne ikke starte transaksjon");
-    let antall = tiltak_synk::update_status(&mut tx, &fra, &til, &betingelse, nullstill_feil)
-        .await
-        .expect("Kunne ikke oppdatere status");
+    let antall =
+        tiltak_synk::update_status_by_betingelse(&mut tx, &fra, &til, &betingelse, nullstill_feil)
+            .await
+            .expect("Kunne ikke oppdatere status");
     tx.commit().await.expect("Kunne ikke commit transaksjon");
     antall
 }
@@ -205,4 +206,24 @@ pub async fn oppdater_resultat(
 
 pub fn for_timer_siden(timer: i64) -> DateTime<Utc> {
     Utc::now() - chrono::Duration::hours(timer)
+}
+
+pub async fn count_tiltak_deltakelse(pool: &PgPool) -> i64 {
+    let mut tx = pool.begin().await.expect("Kunne ikke starte transaksjon");
+    let count = tiltak_deltakelse::count(&mut tx)
+        .await
+        .expect("Kunne ikke telle kontrollrader");
+    tx.commit().await.expect("Kunne ikke commit transaksjon");
+    count
+}
+
+pub async fn sett_ferdige_til_venter(pool: &PgPool) -> u64 {
+    oppdater_status(
+        pool,
+        SynkStatus::Ferdig,
+        SynkStatus::Venter,
+        Betingelse::SistKjoertFoer(Utc::now() + chrono::Duration::hours(1)),
+        true,
+    )
+    .await
 }

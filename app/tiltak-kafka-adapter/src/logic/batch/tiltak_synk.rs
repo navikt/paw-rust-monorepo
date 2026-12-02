@@ -1,5 +1,5 @@
 use crate::config::AppConfig;
-use crate::kafka::publisher::TiltakshistorikkPublisher;
+use crate::kafka::producer::HendelseProducer;
 use crate::logic::batch::process::{BatchResult, TiltakshistorikkBatchProcessor};
 use crate::logic::metrics::tiltak_synk as metrics;
 use crate::logic::service::tiltak_synk::TiltakSynkService;
@@ -9,23 +9,23 @@ use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub struct TiltakSynkJobb<P: TiltakshistorikkPublisher> {
+pub struct TiltakSynkJobb<S: HendelseProducer> {
     config: Arc<AppConfig>,
     pg_pool: PgPool,
     tiltak_synk_service: Arc<TiltakSynkService>,
     key_gen_client: Arc<PawKeyGenClient>,
     mulighetsrommet_client: MulighetsrommetClient,
-    publisher: Arc<P>,
+    producer: Arc<S>,
 }
 
-impl<P: TiltakshistorikkPublisher + Send + Sync> TiltakSynkJobb<P> {
+impl<S: HendelseProducer + Send + Sync> TiltakSynkJobb<S> {
     pub fn new(
         config: Arc<AppConfig>,
         pg_pool: PgPool,
         tiltak_synk_service: Arc<TiltakSynkService>,
         key_gen_client: Arc<PawKeyGenClient>,
         mulighetsrommet_client: MulighetsrommetClient,
-        publisher: Arc<P>,
+        producer: Arc<S>,
     ) -> Arc<Self> {
         Arc::new(Self {
             config,
@@ -33,11 +33,11 @@ impl<P: TiltakshistorikkPublisher + Send + Sync> TiltakSynkJobb<P> {
             tiltak_synk_service,
             key_gen_client,
             mulighetsrommet_client,
-            publisher,
+            producer,
         })
     }
 
-    #[tracing::instrument(skip_all, fields(synk_id = %synk_id))]
+    #[tracing::instrument(skip_all)]
     pub async fn run(&self, synk_id: Uuid) -> BatchResult {
         tracing::info!("Starter synkronisering av tiltakshistorikk");
 
@@ -78,7 +78,7 @@ impl<P: TiltakshistorikkPublisher + Send + Sync> TiltakSynkJobb<P> {
             self.pg_pool.clone(),
             self.key_gen_client.clone(),
             self.mulighetsrommet_client.clone(),
-            self.publisher.clone(),
+            self.producer.clone(),
         );
 
         // Steg 5

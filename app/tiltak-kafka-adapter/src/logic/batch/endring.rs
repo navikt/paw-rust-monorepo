@@ -1,24 +1,33 @@
 use crate::model::dao::tiltak_deltakelse::TiltakDeltakelseRow;
 use mulighetsrommet::vo::deltakelse::Deltakelse;
+use std::collections::{BTreeMap, HashSet};
 
-pub fn kontrollrader(historikk: &[Deltakelse]) -> Vec<TiltakDeltakelseRow> {
-    historikk
-        .iter()
-        .map(|d| TiltakDeltakelseRow {
-            deltakelse_id: d.id().to_string(),
-            oppdatert_tidspunkt: d.oppdatert_tidspunkt().to_rfc3339(),
-        })
-        .collect()
+pub fn er_endret(rows: &[TiltakDeltakelseRow], historikk: &[Deltakelse]) -> bool {
+    let local_rows: HashSet<TiltakDeltakelseRow> = rows.iter().cloned().collect();
+    let remote_rows: HashSet<TiltakDeltakelseRow> = historikk.iter().map(|r| r.into()).collect();
+    local_rows.len() != remote_rows.len() || local_rows != remote_rows
 }
 
-/// Avgjør om historikken skal publiseres på nytt.
-///
-/// Endret er definert som at mengden `(deltakelse_id, oppdatert_tidspunkt)` i
-/// `lagret` er ulik mengden i `historikk`. Rekkefølge betyr ikke noe.
-pub fn er_endret(lagret: &[TiltakDeltakelseRow], historikk: &[Deltakelse]) -> bool {
-    // TODO 🔴 rød sone: sammenlign mengdene. Se testene under for kravene.
-    let _ = (lagret, historikk);
-    todo!("er_endret er ikke implementert")
+/// Én rad per `deltakelse_id`. Kommer samme ID flere ganger, beholdes siste `oppdatert_tidspunkt`.
+pub fn kontrollrader(historikk: &[Deltakelse]) -> Vec<TiltakDeltakelseRow> {
+    let mut unike: BTreeMap<String, String> = BTreeMap::new();
+    for row in historikk.iter().map(TiltakDeltakelseRow::from) {
+        unike
+            .entry(row.deltakelse_id)
+            .and_modify(|tidspunkt| {
+                if row.oppdatert_tidspunkt > *tidspunkt {
+                    tidspunkt.clone_from(&row.oppdatert_tidspunkt);
+                }
+            })
+            .or_insert(row.oppdatert_tidspunkt);
+    }
+    unike
+        .into_iter()
+        .map(|(deltakelse_id, oppdatert_tidspunkt)| TiltakDeltakelseRow {
+            deltakelse_id,
+            oppdatert_tidspunkt,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -79,13 +88,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "rød sone: implementer er_endret"]
     fn tom_og_tom_er_uendret() {
         assert!(!er_endret(&[], &[]));
     }
 
     #[test]
-    #[ignore = "rød sone: implementer er_endret"]
     fn lik_mengde_er_uendret_uavhengig_av_rekkefoelge() {
         let id_a = Uuid::new_v4();
         let id_b = Uuid::new_v4();
@@ -97,7 +104,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "rød sone: implementer er_endret"]
     fn ny_deltakelse_er_endret() {
         let id_a = Uuid::new_v4();
         let id_b = Uuid::new_v4();
@@ -108,7 +114,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "rød sone: implementer er_endret"]
     fn nytt_tidspunkt_er_endret() {
         let id_a = Uuid::new_v4();
         let time_a = utc(T1);
@@ -119,7 +124,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "rød sone: implementer er_endret"]
     fn forsvunnet_deltakelse_er_endret() {
         let id_a = Uuid::new_v4();
         let id_b = Uuid::new_v4();
@@ -130,7 +134,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "rød sone: implementer er_endret"]
     fn alt_forsvunnet_er_endret() {
         let id_a = Uuid::new_v4();
         let time_a = utc(T1);
@@ -139,7 +142,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "rød sone: implementer er_endret"]
     fn foerste_synk_med_historikk_er_endret() {
         let id_a = Uuid::new_v4();
         let time_a = utc(T1);
@@ -148,7 +150,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "rød sone: implementer er_endret"]
     fn samme_id_to_ganger_i_responsen_gir_ikke_falsk_endring() {
         let id_a = Uuid::new_v4();
         let time_a = utc(T1);

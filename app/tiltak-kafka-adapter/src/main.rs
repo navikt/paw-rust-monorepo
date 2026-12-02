@@ -20,7 +20,7 @@ use tiltak_kafka_adapter::config::{
     read_mulighetsrommet_client_config, read_otel_tracing_config, read_paw_key_gen_client_config,
     read_token_client_config,
 };
-use tiltak_kafka_adapter::kafka::publisher::LoggPublisher;
+use tiltak_kafka_adapter::kafka::producer::KafkaHendelseProducer;
 use tiltak_kafka_adapter::kafka::task::kafka_consumer_task;
 use tiltak_kafka_adapter::logic::batch::task::tiltak_synk_task;
 use tiltak_kafka_adapter::logic::batch::tiltak_synk::TiltakSynkJobb;
@@ -55,6 +55,11 @@ async fn main() -> anyhow::Result<()> {
         .map_err(DatabaseError::MigrateSchema)?;
 
     let tiltak_synk_service = TiltakSynkService::new(pg_pool.clone(), app_config.clone());
+    let producer = KafkaHendelseProducer::new(
+        &kafka_config,
+        app_config.kafka.paw_arbeidsmarkedstiltak_topic.to_string(),
+        app_config.synk.publiser_timeout,
+    )?;
     let consumer = Arc::new(
         create_kafka_consumer(
             app_state.clone(),
@@ -63,13 +68,6 @@ async fn main() -> anyhow::Result<()> {
             app_config.clone().kafka.consumer_topics().as_slice(),
         )
         .map_err(|e| KafkaError::CreateConsumer(e.to_string()))?,
-    );
-    let processor = RootProcessor::new(app_config.clone(), schema_registry_settings)?;
-    let consumer_task = kafka_consumer_task(
-        *kafka_config.clone().hwm_version,
-        pg_pool.clone(),
-        consumer.clone(),
-        processor,
     );
 
     let http_client = Client::builder().timeout(HTTP_TIMEOUT).build()?;
@@ -82,6 +80,19 @@ async fn main() -> anyhow::Result<()> {
         http_client.clone(),
         token_client.clone(),
     ));
+    let processor = RootProcessor::new(
+        app_config.clone(),
+        schema_registry_settings,
+        key_gen_client.clone(),
+        producer.clone(),
+    )?;
+    let consumer_task = kafka_consumer_task(
+        *kafka_config.clone().hwm_version,
+        pg_pool.clone(),
+        consumer.clone(),
+        processor,
+    );
+
     let mulighetsrommet_client = MulighetsrommetClient::from_config(
         mulighetsrommet_client_config,
         http_client.clone(),
@@ -93,7 +104,7 @@ async fn main() -> anyhow::Result<()> {
         tiltak_synk_service,
         key_gen_client,
         mulighetsrommet_client,
-        Arc::new(LoggPublisher),
+        producer,
     );
     let synk_task = tiltak_synk_task(app_config.clone(), tiltak_synk_jobb);
 

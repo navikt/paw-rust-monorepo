@@ -1,5 +1,5 @@
 use crate::model::dao::tiltak_synk::StatusStatistikkRow;
-use crate::model::dao::{arbeidssoeker, tiltak_synk};
+use crate::model::dao::{arbeidssoeker, tiltak_deltakelse, tiltak_synk};
 use crate::model::status::SynkStatus;
 use chrono::{DateTime, Utc};
 use prometheus::{GaugeVec, register_gauge_vec};
@@ -61,12 +61,16 @@ impl SynkStatistikk {
 pub(crate) async fn register_database_metrics(pg_pool: &PgPool) -> anyhow::Result<()> {
     let mut tx = pg_pool.begin().await?;
     let count = arbeidssoeker::count(&mut tx).await?;
+    let deltakelser = tiltak_deltakelse::count(&mut tx).await?;
     let rader = tiltak_synk::select_status_statistikk(&mut tx, VEDVARENDE_FEIL_GRENSE).await?;
     tx.commit().await?;
 
     DATABASE_GAUGE
         .with_label_values(&["arbeidssoekere_total"])
         .set(count as f64);
+    DATABASE_GAUGE
+        .with_label_values(&["deltakelser_total"])
+        .set(deltakelser as f64);
 
     let statistikk = SynkStatistikk::fra_rader(&rader, Utc::now());
     for (status, antall) in &statistikk.antall_per_status {

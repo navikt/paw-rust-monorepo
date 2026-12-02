@@ -12,13 +12,12 @@ pub struct TiltakDeltakelseRow {
 pub async fn select_by_periode_id(
     tx: &mut Transaction<'_, Postgres>,
     periode_id: &Uuid,
-) -> anyhow::Result<Vec<TiltakDeltakelseRow>> {
+) -> Result<Vec<TiltakDeltakelseRow>, sqlx::Error> {
     let rows = sqlx::query_as::<_, TiltakDeltakelseRow>(
         r#"
         SELECT deltakelse_id, oppdatert_tidspunkt
         FROM tiltak_deltakelse
         WHERE periode_id = $1
-        ORDER BY deltakelse_id
         "#,
     )
     .bind(periode_id)
@@ -31,8 +30,8 @@ pub async fn select_by_periode_id(
 pub async fn erstatt(
     tx: &mut Transaction<'_, Postgres>,
     periode_id: &Uuid,
-    rader: &[TiltakDeltakelseRow],
-) -> anyhow::Result<u64> {
+    rows: &[TiltakDeltakelseRow],
+) -> Result<u64, sqlx::Error> {
     sqlx::query(
         r#"
         DELETE FROM tiltak_deltakelse
@@ -43,8 +42,8 @@ pub async fn erstatt(
     .execute(&mut **tx)
     .await?;
 
-    let deltakelse_id: Vec<&str> = rader.iter().map(|rad| rad.deltakelse_id.as_str()).collect();
-    let oppdatert_tidspunkt: Vec<&str> = rader
+    let deltakelse_id: Vec<&str> = rows.iter().map(|rad| rad.deltakelse_id.as_str()).collect();
+    let oppdatert_tidspunkt: Vec<&str> = rows
         .iter()
         .map(|rad| rad.oppdatert_tidspunkt.as_str())
         .collect();

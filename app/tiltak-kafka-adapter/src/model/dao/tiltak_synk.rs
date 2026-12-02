@@ -161,8 +161,8 @@ macro_rules! update_status_sql {
     };
 }
 
-#[tracing::instrument(skip_all, fields(fra = %fra, til = %til))]
-pub async fn update_status(
+#[tracing::instrument(skip_all)]
+pub async fn update_status_by_betingelse(
     tx: &mut Transaction<'_, Postgres>,
     fra: &SynkStatus,
     til: &SynkStatus,
@@ -197,7 +197,7 @@ pub async fn update_status(
     Ok(result.rows_affected())
 }
 
-#[tracing::instrument(skip_all, fields(periode_id = %periode_id, til = %til))]
+#[tracing::instrument(skip_all)]
 pub async fn update_resultat(
     tx: &mut Transaction<'_, Postgres>,
     periode_id: &Uuid,

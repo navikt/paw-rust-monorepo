@@ -27,3 +27,15 @@ pub fn registrer_avbrutt(antall: u64) {
         .with_label_values(&["avbrutt"])
         .inc_by(antall);
 }
+
+pub fn registrer_publisert() {
+    TILTAKSHISTORIKK_COUNTER
+        .with_label_values(&["publisert"])
+        .inc();
+}
+
+pub fn registrer_uendret() {
+    TILTAKSHISTORIKK_COUNTER
+        .with_label_values(&["uendret"])
+        .inc();
+}

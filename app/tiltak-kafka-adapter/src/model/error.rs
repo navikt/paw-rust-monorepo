@@ -166,6 +166,10 @@ pub enum SynkFeil {
     IngenIdenter,
     #[error("Henting av tiltakshistorikk feilet: {0}")]
     Mulighetsrommet(#[from] mulighetsrommet_client::error::MulighetsrommetClientError),
-    #[error("Kunne ikke publisere tiltakshistorikk")]
-    Publisher(#[source] anyhow::Error),
+    #[error("Key-gen returnerte ingen arbeidssoeker_id")]
+    ManglerArbeidssoekerId,
+    #[error("Kunne ikke sende tiltakshistorikk: {0}")]
+    Send(#[from] crate::kafka::producer::SendFeil),
+    #[error("Kunne ikke utføre database operasjon: {0}")]
+    Database(#[from] sqlx::Error),
 }

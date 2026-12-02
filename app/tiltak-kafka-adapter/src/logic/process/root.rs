@@ -1,8 +1,10 @@
 use crate::config::AppConfig;
+use crate::kafka::producer::HendelseProducer;
 use crate::logic::process::PayloadProcessor;
 use crate::logic::process::periode::PeriodeProcessor;
 use crate::model::result::ProcessorResult;
 use paw_kafka::hwm::hwm_message_processor::{MessageProcessor, ProcessorError};
+use paw_key_gen_client::client::PawKeyGenClient;
 use rdkafka::Message;
 use rdkafka::message::OwnedMessage;
 use schema_registry_converter::async_impl::schema_registry::SrSettings;
@@ -11,24 +13,30 @@ use std::pin::Pin;
 use std::sync::Arc;
 use tracing::Instrument;
 
-pub struct RootProcessor {
+pub struct RootProcessor<S: HendelseProducer> {
     app_config: Arc<AppConfig>,
-    periode_processor: Arc<PeriodeProcessor>,
+    periode_processor: Arc<PeriodeProcessor<S>>,
 }
 
-impl RootProcessor {
+impl<S: HendelseProducer> RootProcessor<S> {
     pub fn new(
         app_config: Arc<AppConfig>,
         schema_registry_settings: SrSettings,
+        key_gen_client: Arc<PawKeyGenClient>,
+        producer: Arc<S>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             app_config: app_config.clone(),
-            periode_processor: Arc::new(PeriodeProcessor::new(schema_registry_settings.clone())),
+            periode_processor: Arc::new(PeriodeProcessor::new(
+                schema_registry_settings.clone(),
+                key_gen_client,
+                producer,
+            )),
         })
     }
 }
 
-impl MessageProcessor for RootProcessor {
+impl<S: HendelseProducer + Send + Sync> MessageProcessor for RootProcessor<S> {
     #[tracing::instrument(skip_all, fields(topic = %message.topic(), partition = %message.partition(), offset = %message.offset()))]
     fn process_message<'a>(
         &'a self,

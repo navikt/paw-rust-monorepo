@@ -81,6 +81,38 @@ pub async fn create_mocks_from_test_data(test_data: &Vec<TestData>) -> Mocks {
     create_mocks(kafka_key_gen_exchanges, mulighetsrommet_exchanges).await
 }
 
+pub async fn create_mocks_med_historikk(
+    test_data: &TestData,
+    deltakelser: &[(&str, &str)],
+) -> Mocks {
+    let ident = test_data.identitetsnummer.clone();
+    let historikk = deltakelser
+        .iter()
+        .map(|(id, oppdatert)| {
+            let mut deltakelse = create_team_tiltak_avtale(ident.clone());
+            if let Deltakelse::TeamTiltakAvtale(avtale) = &mut deltakelse {
+                avtale.id = id.to_string();
+                avtale.oppdatert_tidspunkt = oppdatert.to_string();
+            }
+            deltakelse
+        })
+        .collect();
+    let mulighetsrommet = MulighetsrommetMockExchange {
+        ident: ident.clone(),
+        status: 200,
+        response: MulighetsrommetMockResponse::Tiltakshistorikk {
+            payload: serde_json::to_value(TiltakshistorikkV1Response { historikk })
+                .expect("Failed to serialize mock response"),
+        },
+    };
+
+    create_mocks(
+        vec![create_kafka_key_gen_ok_response(ident)],
+        vec![mulighetsrommet],
+    )
+    .await
+}
+
 pub async fn create_mocks_from_http_status(requests: Vec<ErrorRequest>) -> Mocks {
     let kafka_key_gen_exchanges: Vec<KafkaKeyGenMockExchange> = requests
         .iter()

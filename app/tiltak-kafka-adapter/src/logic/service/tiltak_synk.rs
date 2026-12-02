@@ -35,7 +35,7 @@ impl TiltakSynkService {
     pub async fn prosesser_feilede(&self) -> anyhow::Result<Gjenoppretting> {
         let grense = self.config.synk.synk_interval_grensed()?;
         let mut tx = self.pg_pool.begin().await?;
-        let avbrutt = tiltak_synk::update_status(
+        let avbrutt = tiltak_synk::update_status_by_betingelse(
             &mut tx,
             &SynkStatus::Feilet,
             &SynkStatus::Avbrutt,
@@ -43,7 +43,7 @@ impl TiltakSynkService {
             false,
         )
         .await?;
-        let til_venter = tiltak_synk::update_status(
+        let til_venter = tiltak_synk::update_status_by_betingelse(
             &mut tx,
             &SynkStatus::Feilet,
             &SynkStatus::Venter,
@@ -51,7 +51,7 @@ impl TiltakSynkService {
             false,
         )
         .await?;
-        let hengende_aktive = tiltak_synk::update_status(
+        let hengende_aktive = tiltak_synk::update_status_by_betingelse(
             &mut tx,
             &SynkStatus::Aktiv,
             &SynkStatus::Venter,
@@ -80,7 +80,7 @@ impl TiltakSynkService {
     async fn prosesser_for_status(&self, status: SynkStatus) -> anyhow::Result<u64> {
         let grense = self.config.synk.synk_interval_grensed()?;
         let mut tx = self.pg_pool.begin().await?;
-        let antall = tiltak_synk::update_status(
+        let antall = tiltak_synk::update_status_by_betingelse(
             &mut tx,
             &status,
             &SynkStatus::Venter,
@@ -116,7 +116,7 @@ impl TiltakSynkService {
     #[tracing::instrument(skip_all)]
     pub async fn frigi_aktive(&self, synk_id: &Uuid) -> anyhow::Result<u64> {
         let mut tx = self.pg_pool.begin().await?;
-        let antall = tiltak_synk::update_status(
+        let antall = tiltak_synk::update_status_by_betingelse(
             &mut tx,
             &SynkStatus::Aktiv,
             &SynkStatus::Venter,

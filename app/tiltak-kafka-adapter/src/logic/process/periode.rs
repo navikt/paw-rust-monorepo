@@ -1,3 +1,4 @@
+use crate::kafka::producer::HendelseProducer;
 use crate::logic::process::PayloadProcessor;
 use crate::model::dao::arbeidssoeker;
 use crate::model::dao::arbeidssoeker::ArbeidssoekerRow;
@@ -6,24 +7,35 @@ use crate::model::result::ProcessorResult;
 use eksterne_hendelser::periode::Periode;
 use paw_avro_serde::serde::AvroDeserializer;
 use paw_kafka::hwm::hwm_message_processor::ProcessorError;
+use paw_key_gen_client::client::PawKeyGenClient;
 use rdkafka::Message;
 use rdkafka::message::OwnedMessage;
 use schema_registry_converter::async_impl::schema_registry::SrSettings;
 use sqlx::{Postgres, Transaction};
+use std::sync::Arc;
+use uuid::Uuid;
 
-pub struct PeriodeProcessor {
+pub struct PeriodeProcessor<S: HendelseProducer> {
     pub deserializer: AvroDeserializer,
+    key_gen_client: Arc<PawKeyGenClient>,
+    producer: Arc<S>,
 }
 
-impl PeriodeProcessor {
-    pub fn new(schema_registry_settings: SrSettings) -> Self {
+impl<S: HendelseProducer> PeriodeProcessor<S> {
+    pub fn new(
+        schema_registry_settings: SrSettings,
+        key_gen_client: Arc<PawKeyGenClient>,
+        producer: Arc<S>,
+    ) -> Self {
         Self {
             deserializer: AvroDeserializer::new(schema_registry_settings),
+            key_gen_client,
+            producer,
         }
     }
 }
 
-impl PayloadProcessor for PeriodeProcessor {
+impl<S: HendelseProducer + Send + Sync> PayloadProcessor for PeriodeProcessor<S> {
     #[tracing::instrument(skip_all, fields(topic = %message.topic(), partition = %message.partition(), offset = %message.offset()
     ))]
     async fn process_payload<'a>(
@@ -60,8 +72,14 @@ impl PayloadProcessor for PeriodeProcessor {
                         );
                     }
                 } else {
-                    let rows_affected =
-                        arbeidssoeker::delete_by_periode_id(tx, &periode.id).await?;
+                    let rows_affected = avslutt_periode(
+                        tx,
+                        &periode.id,
+                        &periode.identitetsnummer,
+                        &self.key_gen_client,
+                        self.producer.as_ref(),
+                    )
+                    .await?;
                     tracing::debug!("Slettet arbeidssøker-rad ({} rows affected)", rows_affected);
                 }
 
@@ -69,6 +87,18 @@ impl PayloadProcessor for PeriodeProcessor {
             }
         }
     }
+}
+
+pub async fn avslutt_periode<S: HendelseProducer>(
+    tx: &mut Transaction<'_, Postgres>,
+    periode_id: &Uuid,
+    identitetsnummer: &str,
+    key_gen_client: &PawKeyGenClient,
+    producer: &S,
+) -> anyhow::Result<u64> {
+    // TODO 🔴: lås raden, send tombstone hvis perioden har kontrollrader, vent på bekreftelse, så DELETE
+    let _ = (identitetsnummer, key_gen_client, producer);
+    arbeidssoeker::delete_by_periode_id(tx, periode_id).await
 }
 
 impl From<Periode> for ArbeidssoekerRow {
