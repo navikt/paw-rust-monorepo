@@ -254,14 +254,13 @@ fn behandle_melding(
             })
             .collect()
     });
-    let tidspunkt = tidspunkt(message.timestamp());
+    let tidspunkt_ms = tidspunkt_ms(message.timestamp());
+    let tidspunkt = tidspunkt_ms
+        .and_then(DateTime::<Utc>::from_timestamp_millis)
+        .map(|date| date.to_rfc3339());
     Some(RåRecord {
         topic: message.topic().to_owned(),
-        tidspunkt_ms: tidspunkt.as_deref().and_then(|t| {
-            DateTime::parse_from_rfc3339(t)
-                .ok()
-                .map(|d| d.timestamp_millis())
-        }),
+        tidspunkt_ms,
         offset: message.offset(),
         partisjon: message.partition(),
         tidspunkt,
@@ -481,11 +480,9 @@ async fn dekod(bytes: Option<&[u8]>, avro: &AvroDecoder<'static>) -> Dekodet {
     }
 }
 
-fn tidspunkt(timestamp: Timestamp) -> Option<String> {
+fn tidspunkt_ms(timestamp: Timestamp) -> Option<i64> {
     match timestamp {
-        Timestamp::CreateTime(ms) | Timestamp::LogAppendTime(ms) => {
-            DateTime::<Utc>::from_timestamp_millis(ms).map(|date| date.to_rfc3339())
-        }
+        Timestamp::CreateTime(ms) | Timestamp::LogAppendTime(ms) => Some(ms),
         Timestamp::NotAvailable => None,
     }
 }
