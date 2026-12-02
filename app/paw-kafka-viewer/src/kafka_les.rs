@@ -228,17 +228,13 @@ fn behandle_melding(
     avro: &AvroDecoder<'static>,
     handle: &Handle,
 ) -> Option<RåRecord> {
-    let headere = message.headers().map_or_else(Vec::new, |headers| {
-        (0..headers.count())
-            .map(|indeks| headers.get(indeks))
-            .map(|header| Header {
-                navn: header.key.to_owned(),
-                verdi: tekst_eller_base64(header.value),
-            })
-            .collect()
-    });
     if let Filter::TraceId(trace_id) = &sok.filter
-        && !har_trace_id(&headere, trace_id)
+        && !message.headers().is_some_and(|headers| {
+            (0..headers.count()).any(|indeks| {
+                let header = headers.get(indeks);
+                header.key == "traceparent" && traceparent_har_trace_id(header.value, trace_id)
+            })
+        })
     {
         return None;
     }
@@ -249,6 +245,15 @@ fn behandle_melding(
     {
         return None;
     }
+    let headere = message.headers().map_or_else(Vec::new, |headers| {
+        (0..headers.count())
+            .map(|indeks| headers.get(indeks))
+            .map(|header| Header {
+                navn: header.key.to_owned(),
+                verdi: tekst_eller_base64(header.value),
+            })
+            .collect()
+    });
     let tidspunkt = tidspunkt(message.timestamp());
     Some(RåRecord {
         topic: message.topic().to_owned(),
@@ -481,10 +486,8 @@ fn tekst_eller_base64(value: Option<&[u8]>) -> String {
         .unwrap_or_else(|_| STANDARD.encode(value))
 }
 
-fn har_trace_id(headere: &[Header], trace_id: &str) -> bool {
-    headere.iter().any(|header| {
-        header.navn == "traceparent" && header.verdi.split('-').nth(1) == Some(trace_id)
-    })
+fn traceparent_har_trace_id(verdi: Option<&[u8]>, trace_id: &str) -> bool {
+    verdi.is_some_and(|verdi| verdi.split(|byte| *byte == b'-').nth(1) == Some(trace_id.as_bytes()))
 }
 
 #[cfg(test)]
@@ -493,12 +496,15 @@ mod tester {
 
     #[test]
     fn finner_trace_id_i_traceparent() {
-        let headere = vec![Header {
-            navn: "traceparent".into(),
-            verdi: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01".into(),
-        }];
-        assert!(har_trace_id(&headere, "0123456789abcdef0123456789abcdef"));
-        assert!(!har_trace_id(&headere, "fedcba9876543210fedcba9876543210"));
+        let traceparent = b"00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+        assert!(traceparent_har_trace_id(
+            Some(traceparent),
+            "0123456789abcdef0123456789abcdef"
+        ));
+        assert!(!traceparent_har_trace_id(
+            Some(traceparent),
+            "fedcba9876543210fedcba9876543210"
+        ));
     }
 
     #[test]
