@@ -6,15 +6,17 @@ pub enum RegelId {
     StartetErSignert = 3,
     StartetGirPeriode = 4,
     PeriodeStartetLikStartet = 5,
+    PeriodeStartetLikFoerste = 6,
 }
 
 impl RegelId {
-    pub const ALLE: [RegelId; 5] = [
+    pub const ALLE: [RegelId; 6] = [
         Self::HeleTraceSignert,
         Self::IngenPeriodeUtenStartet,
         Self::StartetErSignert,
         Self::StartetGirPeriode,
         Self::PeriodeStartetLikStartet,
+        Self::PeriodeStartetLikFoerste,
     ];
 
     /// Navnet som vises i visualiseringen.
@@ -25,6 +27,7 @@ impl RegelId {
             Self::StartetErSignert => "Startet-hendelsen er signert",
             Self::StartetGirPeriode => "Startet-hendelsen gir en periode",
             Self::PeriodeStartetLikStartet => "Perioden stemmer med startet-hendelsen",
+            Self::PeriodeStartetLikFoerste => "Senere periodemeldinger har samme starttidspunkt",
         }
     }
 
@@ -53,6 +56,10 @@ impl RegelId {
                 "Perioden og startet-hendelsen skal ha samme fødselsnummer og samme utført av. \
                  Tidspunktene kan skille med inntil 1 sekund."
             }
+            Self::PeriodeStartetLikFoerste => {
+                "Senere PeriodeStartet-meldinger for samme periode skal ha samme utført tidspunkt \
+                 som den første. Avvik på inntil 1 sekund godtas."
+            }
         }
     }
 
@@ -73,6 +80,7 @@ impl RegelId {
             (Self::PeriodeStartetLikStartet, 1) => "Ulikt fødselsnummer",
             (Self::PeriodeStartetLikStartet, 2) => "Ulik utført av",
             (Self::PeriodeStartetLikStartet, 3) => "Ulikt tidspunkt",
+            (Self::PeriodeStartetLikFoerste, 1) => "Ulikt starttidspunkt",
             _ => return None,
         })
     }
