@@ -38,7 +38,7 @@ struct TopicsConfig {
 async fn main() -> Result<(), Box<dyn Error>> {
     register_panic_logger();
     paw_rust_base::tls::install_crypto_provider();
-    setup_nais_otel().unwrap();
+    setup_nais_otel()?;
 
     let kafka_config: KafkaConfig = read_toml_config(read_config_file!("kafka_config.toml"))?;
     let topics_config: TopicsConfig = read_toml_config(read_config_file!("topics_config.toml"))?;
@@ -80,11 +80,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     app_state.set_has_started(true);
     info!("Kafka-viewer startet");
     tokio::select! {
-        result = http_server_task => match result {
-            Ok(Ok(())) => info!("HTTP-serveren stoppet"),
-            Ok(Err(e)) => return Err(Box::new(e) as Box<dyn Error>),
-            Err(e) => return Err(Box::new(e) as Box<dyn Error>),
-        },
+        result = http_server_task => {
+            result??;
+            info!("HTTP-serveren stoppet");
+        }
         signal = signal => info!("Mottok signal: {}", signal?),
     }
     Ok(())
