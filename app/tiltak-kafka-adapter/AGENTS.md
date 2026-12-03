@@ -48,7 +48,7 @@ CREATE INDEX arbeidssoekere_identitetsnummer_idx ON arbeidssoekere (identitetsnu
 CREATE INDEX tiltak_synk_status_idx ON tiltak_synk (status, status_endret);
 ```
 
-Todo 11 la til (`20261127010000_tiltak_deltakelse.sql`):
+Todo 11 la til tabellen i `20261127010000_tiltak_deltakelse.sql`. `20261203010000_endre_tiltak_deltakelse.sql` endrer den til denne strukturen:
 
 ```sql
 CREATE TABLE tiltak_deltakelse
