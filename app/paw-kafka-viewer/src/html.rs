@@ -52,6 +52,12 @@ pre { overflow: auto; padding: 1rem; background: var(--flate); }
 .fremdrift progress { flex: 1; accent-color: var(--aktiv); }
 .oppsummering { font-weight: bold; }
 details.treff { padding: .4rem 1rem; margin: .3rem 0; }
+.record-metadata { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .75rem 0; }
+.record-metadata > div { min-width: 0; max-width: 100%; }
+.record-metadata dt { font-size: .875rem; color: var(--dempet); }
+.record-metadata dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.treff h3 { margin: .75rem 0 .25rem; font-size: 1rem; }
+.treff > pre { margin: .25rem 0 .75rem; padding: .75rem; }
 summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 summary code { color: var(--dempet); }
 .topic { font-weight: bold; }
@@ -305,17 +311,23 @@ fn record_html(record: &RåRecord) -> Markup {
                 " · offset " (record.offset)
                 " · " code { (utdrag(&record.verdi)) }
             }
-            table {
-                tbody {
-                    tr { th { "Partisjon" } td { (record.partisjon) } }
-                    tr { th { "Tidspunkt" } td { (record.tidspunkt.as_deref().unwrap_or("ukjent")) } }
+            dl.record-metadata {
+                div {
+                    dt { "Tidspunkt" }
+                    dd { (record.tidspunkt.as_deref().unwrap_or("ukjent")) }
+                }
+                div {
+                    dt { "Partisjon" }
+                    dd { (record.partisjon) }
+                }
+                div {
+                    dt { "Key" }
+                    dd { code { (record.nokkel) } }
                 }
             }
-            h4 { "Headere" }
+            h3 { "Headere" }
             (headere_html(&record.headere))
-            h4 { "Key" }
-            pre { (record.nokkel) }
-            h4 { "Value" }
+            h3 { "Value" }
             pre { (record.verdi) }
         }
     }
@@ -629,6 +641,38 @@ mod tests {
                 .unwrap()
                 .is_match("start\nslutt")
         );
+    }
+
+    #[test]
+    fn treff_samler_metadata_og_beholder_headere_og_value_separat() {
+        let mut record = crate::kafka_les::RåRecord {
+            topic: "test-topic".into(),
+            tidspunkt_ms: Some(0),
+            offset: 42,
+            partisjon: 2,
+            tidspunkt: Some("2026-12-03T12:34:56+00:00".into()),
+            headere: vec![crate::kafka_les::Header {
+                navn: "test-header".into(),
+                verdi: "headerverdi".into(),
+            }],
+            nokkel: i64::MIN.to_string(),
+            verdi: "{\"status\":\"STARTET\"}".into(),
+        };
+        let rendered = super::record_html(&record).into_string();
+        assert!(rendered.contains(
+            "<dl class=\"record-metadata\"><div><dt>Tidspunkt</dt><dd>2026-12-03T12:34:56+00:00</dd></div><div><dt>Partisjon</dt><dd>2</dd></div><div><dt>Key</dt><dd><code>-9223372036854775808</code></dd></div></dl>"
+        ));
+        assert!(rendered.contains("</dl><h3>Headere</h3><table>"));
+        assert!(rendered.contains("<th>test-header</th><td>headerverdi</td>"));
+        assert!(rendered.contains("<h3>Value</h3><pre>"));
+        assert!(!rendered.contains("<h4>Key</h4>"));
+
+        record.tidspunkt = None;
+        record.nokkel = format!("<{}>", "lang-key".repeat(100));
+        let rendered = super::record_html(&record).into_string();
+        assert!(rendered.contains("<dt>Tidspunkt</dt><dd>ukjent</dd>"));
+        assert!(rendered.contains(&format!("<code>&lt;{}&gt;</code>", "lang-key".repeat(100))));
+        assert!(super::css().contains(".record-metadata { display: flex; flex-wrap: wrap;"));
     }
 
     #[test]
