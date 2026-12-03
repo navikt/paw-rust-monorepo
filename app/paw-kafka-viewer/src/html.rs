@@ -51,6 +51,7 @@ pre { overflow: auto; padding: 1rem; background: var(--flate); }
 .fremdrift .topic { min-width: 24rem; }
 .fremdrift progress { flex: 1; accent-color: var(--aktiv); }
 .oppsummering { font-weight: bold; }
+.varsel { max-width: 52rem; border-left: .25rem solid var(--aktiv); padding: .5rem 1rem; background: var(--flate); }
 details.treff { padding: .4rem 1rem; margin: .3rem 0; }
 .record-metadata { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .75rem 0; }
 .record-metadata > div { min-width: 0; max-width: 100%; }
@@ -226,6 +227,15 @@ if (topicvalg) {
 "#;
 
 pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
+    side_med_varsel(topics, p, tema, None)
+}
+
+pub fn side_med_varsel(
+    topics: &[String],
+    p: &Søkeparam,
+    tema: Tema,
+    varsel: Option<&str>,
+) -> String {
     html! {
         (DOCTYPE)
         html lang="nb" data-tema=(tema.as_str()) {
@@ -239,6 +249,9 @@ pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
             body {
                 (temavelger(tema))
                 h1 { "Kafka-viewer" }
+                @if let Some(varsel) = varsel {
+                    p.varsel role="status" { (varsel) }
+                }
                 form.sok method="post" action="/sok" {
                     fieldset.topic-felt {
                         legend { "Topics" }

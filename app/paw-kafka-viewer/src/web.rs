@@ -4,9 +4,9 @@ use std::time::Instant;
 use axum::{
     Form, Router,
     body::Body,
-    extract::{Query, State},
+    extract::{Query, RawQuery, State},
     http::{HeaderMap, StatusCode, header},
-    response::{Html, Response},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
 use futures::{StreamExt, stream};
@@ -22,6 +22,7 @@ pub fn routes(state: ViewerState) -> Router {
     Router::new()
         .route("/", get(forside).post(skjema))
         .route("/sok", post(søk))
+        .route("/trace", get(trace_lenke))
         .route("/tema", post(lagre_tema))
         .route("/static/app.css", get(css))
         .route("/static/tema.js", get(js))
@@ -180,7 +181,78 @@ async fn søk(
     headers: HeaderMap,
     body: String,
 ) -> Result<Response, StatusCode> {
-    let param = normaliser_partisjon(Søkeparam::fra_skjema(&body)?)?;
+    kjør_søk(state, &headers, Søkeparam::fra_skjema(&body)?)
+}
+
+const TRACE_VARSEL: &str = "Søket startet ikke automatisk fordi lenken kom fra et annet nettsted \
+     eller via innlogging. Kontroller valgene og trykk Søk.";
+
+/// Lenke fra andre Nav-apper, for eksempel internkontroll:
+/// `/trace?trace_id=…&topic=…&topic=…&partisjon=…`. Uten `partisjon` søkes
+/// alle partisjoner. Søket starter bare automatisk når nettleseren oppgir at
+/// lenken kom fra samme nettsted eller ble åpnet direkte. Ellers vises
+/// skjemaet ferdig utfylt, slik at andre nettsteder ikke kan starte søk.
+async fn trace_lenke(
+    State(state): State<ViewerState>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Result<Response, StatusCode> {
+    let param = trace_param(query.as_deref().unwrap_or_default(), &state.gyldige_topics)?;
+    if kan_starte_automatisk(&headers) {
+        return kjør_søk(state, &headers, param);
+    }
+    Ok(Html(vis::side_med_varsel(
+        &state.gyldige_topics,
+        &param,
+        tema(&headers),
+        Some(TRACE_VARSEL),
+    ))
+    .into_response())
+}
+
+fn trace_param(query: &str, gyldige: &[String]) -> Result<Søkeparam, StatusCode> {
+    let mut param = Søkeparam {
+        modus: "trace".into(),
+        partisjon_modus: "alle".into(),
+        ..Søkeparam::default()
+    };
+    for (nokkel, verdi) in decode_query(query)? {
+        match nokkel.as_str() {
+            "trace_id" => param.trace_id = verdi,
+            "topic" => param.topics.push(verdi),
+            "partisjon" => {
+                param.partisjon = verdi;
+                param.partisjon_modus = "en".into();
+            }
+            _ => return Err(StatusCode::BAD_REQUEST),
+        }
+    }
+    sjekk_trace_id(&param.trace_id)?;
+    if param.topics.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    for topic in &param.topics {
+        sjekk_topic(gyldige, topic)?;
+    }
+    param.topics = unike_topics(param.topics);
+    normaliser_partisjon(param)
+}
+
+fn kan_starte_automatisk(headers: &HeaderMap) -> bool {
+    matches!(
+        headers
+            .get("sec-fetch-site")
+            .and_then(|verdi| verdi.to_str().ok()),
+        Some("same-origin" | "same-site" | "none")
+    )
+}
+
+fn kjør_søk(
+    state: ViewerState,
+    headers: &HeaderMap,
+    param: Søkeparam,
+) -> Result<Response, StatusCode> {
+    let param = normaliser_partisjon(param)?;
     let partisjon = partisjonsvalg(&param)?;
     let fra_offset: i64 = tall(&param.fra_offset)?;
     let maks_treff: usize = tall(&param.maks_treff)?;
@@ -206,7 +278,7 @@ async fn søk(
     };
     let mut param = param;
     param.topics = unike_topics(param.topics);
-    let prefix = vis::side_start(&state.gyldige_topics, &param, tema(&headers));
+    let prefix = vis::side_start(&state.gyldige_topics, &param, tema(headers));
     let (tx, rx) = mpsc::channel(24);
     let start = Instant::now();
     let topics = param.topics.clone();
@@ -372,10 +444,137 @@ fn hex(byte: u8) -> Option<u8> {
 mod tests {
     use super::*;
 
+    const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
+
+    fn topics() -> Vec<String> {
+        vec!["paw.a-v1".into(), "paw.b-v1".into()]
+    }
+
+    fn headers(sec_fetch_site: Option<&'static str>) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        if let Some(verdi) = sec_fetch_site {
+            headers.insert("sec-fetch-site", verdi.parse().unwrap());
+        }
+        headers
+    }
+
+    #[test]
+    fn leser_tracelenke_med_kjent_partisjon_og_flere_topics() {
+        let param = trace_param(
+            &format!("trace_id={TRACE}&topic=paw.a-v1&topic=paw.b-v1&topic=paw.a-v1&partisjon=2"),
+            &topics(),
+        )
+        .unwrap();
+        assert_eq!(param.modus, "trace");
+        assert_eq!(param.trace_id, TRACE);
+        assert_eq!(param.topics, ["paw.a-v1", "paw.b-v1"]);
+        assert_eq!(param.partisjon_modus, "en");
+        assert_eq!(param.partisjon, "2");
+        assert_eq!(partisjonsvalg(&param).unwrap(), Partisjonsvalg::En(2));
+        assert_eq!(param.fra_offset, "0");
+        assert_eq!(param.maks_treff, "100");
+    }
+
+    #[test]
+    fn tracelenke_uten_partisjon_soker_i_alle_partisjoner() {
+        let param = trace_param(&format!("topic=paw.b-v1&trace_id={TRACE}"), &topics()).unwrap();
+        assert_eq!(partisjonsvalg(&param).unwrap(), Partisjonsvalg::Alle);
+        assert_eq!(param.partisjon_modus, "alle");
+    }
+
+    #[test]
+    fn avviser_ugyldige_tracelenker() {
+        let gyldig = format!("trace_id={TRACE}&topic=paw.a-v1");
+        for query in [
+            String::new(),
+            "topic=paw.a-v1".into(),
+            "trace_id=0AF7651916CD43DD8448EB211C80319C&topic=paw.a-v1".into(),
+            "trace_id=0af7651916cd43dd&topic=paw.a-v1".into(),
+            format!("trace_id={TRACE}"),
+            format!("trace_id={TRACE}&topic=paw.ukjent-v1"),
+            format!("{gyldig}&topic=paw.ukjent-v1"),
+            format!("{gyldig}&partisjon=-1"),
+            format!("{gyldig}&partisjon=abc"),
+            format!("{gyldig}&modus=regex"),
+            format!("{gyldig}&fra_offset=10"),
+            format!("{gyldig}&topic=%ZZ"),
+        ] {
+            assert_eq!(
+                trace_param(&query, &topics()).unwrap_err(),
+                StatusCode::BAD_REQUEST,
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn starter_tracesok_bare_fra_samme_nettsted_eller_direkte_navigasjon() {
+        for verdi in ["same-origin", "same-site", "none"] {
+            assert!(kan_starte_automatisk(&headers(Some(verdi))), "{verdi}");
+        }
+        for verdi in [Some("cross-site"), Some("SAME-SITE"), None] {
+            assert!(!kan_starte_automatisk(&headers(verdi)), "{verdi:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn tracelenke_fra_annet_nettsted_viser_utfylt_skjema_uten_a_soke() {
+        use schema_registry_converter::async_impl::{
+            avro::AvroDecoder, schema_registry::SrSettings,
+        };
+
+        let state = ViewerState {
+            kafka_config: paw_rust_base::config::read_toml_config(include_str!(
+                "../config/local/kafka_config.toml"
+            ))
+            .unwrap(),
+            gyldige_topics: std::sync::Arc::new(topics()),
+            avro: std::sync::Arc::new(AvroDecoder::new(SrSettings::new(
+                "http://localhost:8081".into(),
+            ))),
+            semaphore: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+        };
+        let response = trace_lenke(
+            State(state.clone()),
+            headers(Some("cross-site")),
+            RawQuery(Some(format!("trace_id={TRACE}&topic=paw.b-v1&partisjon=3"))),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("<p class=\"varsel\" role=\"status\">Søket startet ikke automatisk"));
+        assert!(html.contains("value=\"trace\" checked"));
+        assert!(html.contains(&format!(
+            "name=\"trace_id\" pattern=\"[0-9a-f]{{32}}\" size=\"34\" value=\"{TRACE}\""
+        )));
+        assert!(html.contains("value=\"paw.b-v1\" checked"));
+        assert!(!html.contains("value=\"paw.a-v1\" checked"));
+        assert!(html.contains("value=\"en\" selected"));
+        assert!(html.contains("name=\"partisjon\" type=\"number\" min=\"0\" value=\"3\""));
+        assert!(html.ends_with(vis::sideslutt()));
+        assert_eq!(state.semaphore.available_permits(), 1);
+
+        assert_eq!(
+            trace_lenke(
+                State(state),
+                headers(Some("same-site")),
+                RawQuery(Some("trace_id=ugyldig&topic=paw.b-v1".into())),
+            )
+            .await
+            .unwrap_err(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+
     #[tokio::test]
     async fn leverer_fremdriftsregler_som_eksternt_stylesheet() {
-        use axum::response::IntoResponse;
-
         for (uri, forventet) in [
             ("/static/app.css", vis::css().to_owned()),
             ("/static/app.css?status_indeks=70", vis::status_css(70)),
