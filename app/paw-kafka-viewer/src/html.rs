@@ -31,6 +31,11 @@ form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding
 .sok:has(input[name="modus"][value="regex"]:checked) .regex-hjelp { display: block; }
 .regex-hjelp > summary { white-space: normal; overflow: visible; }
 .regex-hjelp code { overflow-wrap: anywhere; }
+.regex-eksempler { list-style: none; padding: 0; max-width: 52rem; }
+.regex-eksempler > li { border: 1px solid var(--kantlinje); border-radius: .3rem; padding: 1rem; margin: 1rem 0; }
+.regex-eksempler p { margin: .5rem 0; }
+.regex-eksempler pre { margin: .5rem 0 1rem; padding: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.regex-eksempler .regex-uttrykk { border-left: .25rem solid var(--aktiv); font-size: 1.1rem; }
 .sok:has(select[name="partisjon_modus"] option[value="alle"]:checked) .felt-partisjon { display: none; }
 label { display: inline-block; margin: .4rem 1rem .4rem 0; }
 input, select, button { font: inherit; padding: .3rem; }
@@ -110,27 +115,36 @@ const MODUSER: [(&str, &str); 3] = [
     ("regex", "Regex på body"),
 ];
 
-const REGEX_EKSEMPLER: [(&str, &str); 6] = [
+const REGEX_EKSEMPLER: [(&str, &str, &str); 6] = [
     (
-        "denne teksten også (hei|hade) så denne",
-        "Finner «denne teksten også hei så denne» og «denne teksten også hade så denne».",
+        "(STARTET|STOPPET)",
+        "Finner ett av alternativene: STARTET eller STOPPET.",
+        r#"{"status":"STARTET"}"#,
     ),
     (
-        "før.*etter",
-        "Matcher «før» og deretter «etter», med null eller flere tegn mellom på samme linje.",
+        "start.*slutt",
+        "Finner start etterfulgt av slutt på samme linje. Mellom dem kan det være null eller flere tegn.",
+        "start av behandling, deretter slutt",
     ),
     (
-        "(?s)før.*etter",
-        "Som over, men tillater også linjeskift mellom «før» og «etter».",
+        "(?s)start.*slutt",
+        "Som eksempelet over, men (?s) lar punktum også matche linjeskift.",
+        "start av behandling\nslutt",
     ),
-    ("(?i)hei", "Matcher «hei», «Hei» og «HEI»."),
+    (
+        "(?i)feil",
+        "Finner feil uavhengig av store og små bokstaver.",
+        "Behandlingen FEILET",
+    ),
     (
         r"versjon \d+",
-        "Matcher «versjon», mellomrom og ett eller flere sifre, for eksempel «versjon 12».",
+        "Finner versjon, et mellomrom og ett eller flere sifre.",
+        "Bruker versjon 12",
     ),
     (
         r"arbeid\.start",
-        "Matcher «arbeid.start» med et bokstavelig punktum.",
+        "Finner arbeid.start med et bokstavelig punktum. Uten omvendt skråstrek betyr punktum et vilkårlig tegn.",
+        r#"{"hendelse":"arbeid.start"}"#,
     ),
 ];
 
@@ -143,10 +157,16 @@ fn regex_hjelp() -> Markup {
                 code { ".*" }
                 " før og etter hele uttrykket."
             }
-            dl {
-                @for (uttrykk, forklaring) in REGEX_EKSEMPLER {
-                    dt { code { (uttrykk) } }
-                    dd { (forklaring) }
+            ol.regex-eksempler {
+                @for (uttrykk, forklaring, treff) in REGEX_EKSEMPLER {
+                    li {
+                        p { strong { "Regex" } }
+                        pre.regex-uttrykk { code { (uttrykk) } }
+                        p { strong { "Forklaring" } }
+                        p { (forklaring) }
+                        p { strong { "Gir treff i" } }
+                        pre { code { (treff) } }
+                    }
                 }
             }
             p {
@@ -474,22 +494,23 @@ mod tests {
         assert!(super::css().contains(
             ".sok:has(input[name=\"modus\"][value=\"regex\"]:checked) .regex-hjelp { display: block; }"
         ));
+        assert_eq!(rendered.matches("<pre class=\"regex-uttrykk\">").count(), 6);
+        assert_eq!(rendered.matches("<strong>Forklaring</strong>").count(), 6);
+        assert_eq!(rendered.matches("<strong>Gir treff i</strong>").count(), 6);
+        assert!(!rendered.contains("denne teksten også"));
     }
 
     #[test]
     fn regexeksemplene_matcher_slik_hjelpeteksten_beskriver() {
-        let cases = [
-            (
-                "denne teksten også hei så denne",
-                "denne teksten også hallo så denne",
-            ),
-            ("før noe etter", "før\netter"),
-            ("før\netter", "etter før"),
-            ("HEI", "hade"),
-            ("versjon 12", "versjon tolv"),
-            ("arbeid.start", "arbeidXstart"),
+        let negative = [
+            r#"{"status":"VENTER"}"#,
+            "start\nslutt",
+            "slutt før start",
+            "Behandlingen gikk bra",
+            "versjon tolv",
+            "arbeidXstart",
         ];
-        for ((uttrykk, _), (treff, ikke_treff)) in super::REGEX_EKSEMPLER.iter().zip(cases) {
+        for ((uttrykk, _, treff), ikke_treff) in super::REGEX_EKSEMPLER.iter().zip(negative) {
             let regex = crate::web::bygg_regex(uttrykk).unwrap();
             assert!(regex.is_match(treff), "{uttrykk} skal matche {treff:?}");
             assert!(
@@ -500,27 +521,27 @@ mod tests {
         assert!(
             crate::web::bygg_regex(super::REGEX_EKSEMPLER[0].0)
                 .unwrap()
-                .is_match("denne teksten også hade så denne")
+                .is_match(r#"{"status":"STOPPET"}"#)
         );
         assert!(
             crate::web::bygg_regex(super::REGEX_EKSEMPLER[1].0)
                 .unwrap()
-                .is_match("føretter")
+                .is_match("startslutt")
         );
         assert!(
             crate::web::bygg_regex(super::REGEX_EKSEMPLER[0].0)
                 .unwrap()
-                .is_match("før denne teksten også hade så denne etterpå")
+                .is_match("Behandlingen er STARTET i dag")
         );
         assert!(
             !crate::web::bygg_regex(super::REGEX_EKSEMPLER[1].0)
                 .unwrap()
-                .is_match("før\netter")
+                .is_match("start\nslutt")
         );
         assert!(
             crate::web::bygg_regex(super::REGEX_EKSEMPLER[2].0)
                 .unwrap()
-                .is_match("før\netter")
+                .is_match("start\nslutt")
         );
     }
 
