@@ -28,6 +28,7 @@ form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding
 .felt-trace, .felt-regex { display: none; }
 .sok:has(input[name="modus"][value="trace"]:checked) .felt-trace { display: inline-block; }
 .sok:has(input[name="modus"][value="regex"]:checked) .felt-regex { display: inline-block; }
+.sok:has(select[name="partisjon_modus"] option[value="alle"]:checked) .felt-partisjon { display: none; }
 label { display: inline-block; margin: .4rem 1rem .4rem 0; }
 input, select, button { font: inherit; padding: .3rem; }
 pre { overflow: auto; padding: 1rem; background: var(--flate); }
@@ -142,7 +143,7 @@ pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
                             option value="alle" selected[p.partisjon_modus == "alle"] { "Alle partisjoner" }
                         }
                     }
-                    label {
+                    label.felt-partisjon {
                         "Partisjonsnummer "
                         input name="partisjon" type="number" min="0" value=(p.partisjon);
                         " Brukes bare ved søk i én partisjon."
@@ -386,6 +387,24 @@ mod tests {
                 usize::MAX
             )
         );
+    }
+
+    #[test]
+    fn partisjonsfelt_skjules_med_css_når_alle_er_valgt() {
+        let param = Søkeparam {
+            partisjon_modus: "alle".into(),
+            ..Søkeparam::default()
+        };
+        let rendered = side(&[], &param, Tema::Auto);
+        assert!(rendered.contains("value=\"alle\" selected"));
+        assert!(rendered.contains("<label class=\"felt-partisjon\">"));
+        assert!(super::css().contains(
+            ".sok:has(select[name=\"partisjon_modus\"] option[value=\"alle\"]:checked) .felt-partisjon { display: none; }"
+        ));
+
+        let standard = side(&[], &Søkeparam::default(), Tema::Auto);
+        assert!(standard.contains("value=\"en\" selected"));
+        assert!(!standard.contains("value=\"alle\" selected"));
     }
 
     #[test]
