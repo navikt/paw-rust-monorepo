@@ -69,6 +69,7 @@ async fn app_med_data() -> (TestApp, Router) {
         VisState {
             pg_pool: app.pool.clone(),
             hwm_version: 1,
+            kafka_viewer: None,
         },
         None,
     );
@@ -213,6 +214,7 @@ mod funndetaljer {
             VisState {
                 pg_pool: app.pool.clone(),
                 hwm_version: 1,
+                kafka_viewer: None,
             },
             None,
         );

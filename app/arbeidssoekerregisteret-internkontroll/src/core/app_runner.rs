@@ -19,12 +19,15 @@ use crate::features::innlesing::topic::{load_topic_ids, register_topics};
 use crate::features::innlesing::topic_catalog::subscribed_topics;
 use crate::features::regler::kjoring::spawn_regelkjoring;
 use crate::features::regler::regel::{alle_regler, registrer_regler};
-use crate::features::visualisering::{self, VisState};
+use crate::features::visualisering::{self, VisState, kafka_viewer::KafkaViewerLenker};
 
 pub async fn run_app(app_context: AppContext) -> Result<(), Box<dyn Error>> {
+    let subscribed_topics = subscribed_topics(app_context.runtime_env.clone());
+    let topics = subscribed_topics.topic_names();
     let vis_state = VisState {
         pg_pool: app_context.pg_pool.clone(),
         hwm_version: *app_context.kafka_config.hwm_version,
+        kafka_viewer: KafkaViewerLenker::for_miljo(&app_context.runtime_env, topics.clone()),
     };
     let http_routes = paw_observability::server::routes(app_context.app_state.clone()).merge(
         visualisering::routes(vis_state, app_context.auth_state.clone()),
@@ -33,8 +36,6 @@ pub async fn run_app(app_context: AppContext) -> Result<(), Box<dyn Error>> {
         let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
         axum::serve(listener, http_routes).await
     });
-    let subscribed_topics = subscribed_topics(app_context.runtime_env.clone());
-    let topics = subscribed_topics.topic_names();
     let mut conn = app_context.pg_pool.acquire().await?;
     register_topics(&mut conn, &topics).await?;
     let topic_ids = load_topic_ids(&mut conn).await?;

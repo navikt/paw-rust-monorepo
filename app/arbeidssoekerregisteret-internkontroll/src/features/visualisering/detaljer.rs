@@ -8,7 +8,8 @@ use crate::features::innlesing::metadata::record_metadata_id::RecordMetadataId;
 use crate::features::innlesing::metadata::utfoert::UtfoertAvType;
 use crate::features::regler::{regel_katalog::RegelId, regelversjon::Regelversjon};
 
-use super::html::{alvorlighet_merke, kode_tekst, tidspunkt_tekst, trace_id_tekst};
+use super::html::{alvorlighet_merke, kode_tekst, tidspunkt_tekst, trace_id_visning};
+use super::kafka_viewer::KafkaViewerLenker;
 use super::pseudonym::Pseudonymer;
 use super::sporringer::{DetaljMelding, FunnDetaljer, Kontekst, KontekstNivaa};
 
@@ -117,7 +118,7 @@ impl KontekstVisning {
     }
 }
 
-fn celler(rad: &VistMelding) -> Markup {
+fn celler(rad: &VistMelding, kafka_viewer: Option<&KafkaViewerLenker>) -> Markup {
     html! {
         @if let Some(m) = &rad.kilde {
             td { (m.topic) }
@@ -130,7 +131,7 @@ fn celler(rad: &VistMelding) -> Markup {
             td { (rad.utfoert_av_type.map_or(STREK, utfoert_av_type_tekst)) }
             td { (rad.utfoert_av.as_deref().unwrap_or(STREK)) }
             td { (tidspunkt_tekst(m.utfoert_tidspunkt_ms)) }
-            td.mono { (trace_id_tekst(m.trace_id)) }
+            td.mono { (trace_id_visning(m.trace_id, m.record_partition, kafka_viewer)) }
         } @else {
             td colspan="11" { "Melding " (rad.id) " finnes ikke lenger." }
         }
@@ -149,6 +150,7 @@ fn kontekst_tabell(
     pseudonymer: &mut Pseudonymer,
     brukt: &[RecordMetadataId],
     visning: KontekstVisning,
+    kafka_viewer: Option<&KafkaViewerLenker>,
 ) -> Markup {
     let KontekstVisning {
         nivaa,
@@ -186,11 +188,11 @@ fn kontekst_tabell(
                 (utelatt(kontekst.utelatt_foer, "tidligere meldinger vises ikke."))
                 @for rad in &rader {
                     @if rad.id == sentrum_id {
-                        tr.her { td { strong { "Funnet gjelder denne" } } (celler(rad)) }
+                        tr.her { td { strong { "Funnet gjelder denne" } } (celler(rad, kafka_viewer)) }
                     } @else if brukt.contains(&rad.id) {
-                        tr { td { span.brukt-merke { "Brukt av regelen" } } (celler(rad)) }
+                        tr { td { span.brukt-merke { "Brukt av regelen" } } (celler(rad, kafka_viewer)) }
                     } @else {
-                        tr { td {} (celler(rad)) }
+                        tr { td {} (celler(rad, kafka_viewer)) }
                     }
                 }
                 (utelatt(kontekst.utelatt_etter, "senere meldinger vises ikke."))
@@ -205,10 +207,12 @@ pub fn funn_detaljer(
     funn: &FunnDetaljer,
     hentet: Vec<DetaljMelding>,
     kontekst: Option<KontekstVisning>,
+    kafka_viewer: Option<&KafkaViewerLenker>,
 ) -> Markup {
     let mut pseudonymer = Pseudonymer::default();
     let rader = vis_meldinger(&mut pseudonymer, &funn.meldinger, hentet);
-    let kontekst = kontekst.map(|k| kontekst_tabell(&mut pseudonymer, &funn.meldinger, k));
+    let kontekst =
+        kontekst.map(|k| kontekst_tabell(&mut pseudonymer, &funn.meldinger, k, kafka_viewer));
     let finnes = || rader.iter().filter(|r| r.kilde.is_some());
     let ulik_person = ulike(finnes().map(|r| r.person.clone()));
     let ulik_type = ulike(finnes().map(|r| r.utfoert_av_type));
@@ -243,11 +247,68 @@ pub fn funn_detaljer(
                 th { "Trace-ID" }
             } }
             tbody { @for rad in &rader {
-                tr { (celler(rad)) }
+                tr { (celler(rad, kafka_viewer)) }
             } }
         } }
         @if let Some(kontekst) = kontekst {
             (kontekst)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use paw_rust_base::env::RuntimeEnv;
+
+    use super::*;
+
+    fn melding(id: i64, partisjon: i32, trace_id: Option<uuid::Uuid>) -> DetaljMelding {
+        DetaljMelding {
+            id: RecordMetadataId::new(id),
+            topic: "paw.a-v1".into(),
+            record_partition: partisjon,
+            record_offset: id,
+            record_timestamp_ms: None,
+            meldingstype: None,
+            kilde: None,
+            trace_id,
+            identitetsnummer: None,
+            utfoert_tidspunkt_ms: None,
+            utfoert_av_type: None,
+            utfoert_av_id: None,
+        }
+    }
+
+    #[test]
+    fn meldinger_og_kontekst_lenker_trace_id_med_meldingens_partisjon() {
+        let trace_id = uuid::Uuid::parse_str("0af7651916cd43dd8448eb211c80319c").unwrap();
+        let viewer =
+            KafkaViewerLenker::for_miljo(&RuntimeEnv::DevGcp, vec!["paw.a-v1".into()]).unwrap();
+        let rader = vis_meldinger(
+            &mut Pseudonymer::default(),
+            &[RecordMetadataId::new(1)],
+            vec![melding(1, 2, Some(trace_id))],
+        );
+        let html = celler(&rader[0], Some(&viewer)).into_string();
+        assert!(html.contains("topic=paw.a-v1&amp;partisjon=2"));
+
+        let html = kontekst_tabell(
+            &mut Pseudonymer::default(),
+            &[],
+            KontekstVisning {
+                nivaa: KontekstNivaa::Trace,
+                sentrum: melding(2, 6, Some(trace_id)),
+                kontekst: Kontekst {
+                    foer: vec![melding(3, 7, None)],
+                    etter: Vec::new(),
+                    utelatt_foer: 0,
+                    utelatt_etter: 0,
+                },
+            },
+            Some(&viewer),
+        )
+        .into_string();
+        assert!(html.contains("topic=paw.a-v1&amp;partisjon=6"));
+        assert!(!html.contains("partisjon=7"));
     }
 }

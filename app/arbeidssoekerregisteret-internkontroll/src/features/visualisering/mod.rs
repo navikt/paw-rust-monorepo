@@ -12,6 +12,7 @@ pub mod auth;
 mod detaljer;
 mod faner;
 mod html;
+pub mod kafka_viewer;
 mod pseudonym;
 mod sikkerhet;
 mod sporringer;
@@ -37,6 +38,7 @@ use crate::features::regler::{
 };
 use detaljer::FunnNokkel;
 use html::{Fane, Tema, TemaSkjema, Valg};
+use kafka_viewer::KafkaViewerLenker;
 
 const OPPDATER_JS: &str = include_str!("static/oppdater.js");
 const APP_CSS: &str = include_str!("static/app.css");
@@ -45,6 +47,8 @@ const APP_CSS: &str = include_str!("static/app.css");
 pub struct VisState {
     pub pg_pool: PgPool,
     pub hwm_version: i16,
+    /// Lenker trace-ID-er til Kafka-viewer. `None` viser dem som tekst.
+    pub kafka_viewer: Option<KafkaViewerLenker>,
 }
 
 pub fn routes(state: VisState, auth_state: Option<Arc<AuthState>>) -> Router {
@@ -97,7 +101,14 @@ async fn side(
         .await
         .map_err(intern_feil)?;
     let toppfelt = faner::toppfelt(&toppfelt_data, chrono::Utc::now());
-    let innhold = fane_innhold(&mut tx, state.hwm_version, &valg, toppfelt_data.stream_ms).await?;
+    let innhold = fane_innhold(
+        &mut tx,
+        state.hwm_version,
+        &valg,
+        toppfelt_data.stream_ms,
+        state.kafka_viewer.as_ref(),
+    )
+    .await?;
     let tema = Tema::fra_cookie_header(headers.get(header::COOKIE).and_then(|v| v.to_str().ok()));
     Ok(html::side(&valg, tema, &toppfelt_data, toppfelt, innhold))
 }
@@ -163,7 +174,14 @@ async fn funn_detaljer(
     Ok(html::enkel_side(
         "Funndetaljer",
         tema,
-        detaljer::funn_detaljer(regel, versjon, &funn, meldinger, kontekst),
+        detaljer::funn_detaljer(
+            regel,
+            versjon,
+            &funn,
+            meldinger,
+            kontekst,
+            state.kafka_viewer.as_ref(),
+        ),
     ))
 }
 
@@ -221,7 +239,14 @@ async fn fane_fragment(
     } else {
         None
     };
-    fane_innhold(&mut tx, state.hwm_version, &valg, stream_ms).await
+    fane_innhold(
+        &mut tx,
+        state.hwm_version,
+        &valg,
+        stream_ms,
+        state.kafka_viewer.as_ref(),
+    )
+    .await
 }
 
 async fn toppfelt_fragment(State(state): State<VisState>) -> Result<Markup, StatusCode> {
@@ -239,6 +264,7 @@ async fn fane_innhold(
     hwm_version: i16,
     valg: &Valg,
     stream_ms: Option<i64>,
+    kafka_viewer: Option<&KafkaViewerLenker>,
 ) -> Result<Markup, StatusCode> {
     let html = match valg.fane {
         Fane::Oversikt => {
@@ -258,7 +284,7 @@ async fn fane_innhold(
             let rader = sporringer::hent_funn(&mut *tx, regel, valg.alvorlighet)
                 .await
                 .map_err(intern_feil)?;
-            faner::funn(valg, &antall, &rader)
+            faner::funn(valg, &antall, &rader, kafka_viewer)
         }
         Fane::Signatur => {
             let antall = sporringer::hent_signatur_antall(&mut *tx)
@@ -267,7 +293,7 @@ async fn fane_innhold(
             let feil = sporringer::hent_siste_signaturfeil(&mut *tx)
                 .await
                 .map_err(intern_feil)?;
-            faner::signatur(&antall, &feil)
+            faner::signatur(&antall, &feil, kafka_viewer)
         }
         Fane::Trace => {
             let rader = sporringer::hent_mangler_trace_id(&mut *tx)

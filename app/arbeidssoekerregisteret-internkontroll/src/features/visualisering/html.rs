@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::features::regler::{alvorlighet::Alvorlighet, regel_katalog::RegelId};
 
+use super::kafka_viewer::KafkaViewerLenker;
 use super::sporringer::Toppfelt;
 
 /// Sekunder mellom hver automatiske oppdatering.
@@ -97,6 +98,26 @@ pub fn tidspunkt_tekst(ms: Option<i64>) -> String {
 /// bindestreker. Det er formen Grafana Tempo søker på.
 pub fn trace_id_tekst(trace_id: Option<uuid::Uuid>) -> String {
     trace_id.map_or("–".to_string(), |t| t.simple().to_string())
+}
+
+/// Trace-ID som lenke til trace-søk i Kafka-viewer, eller tekst når det ikke
+/// finnes trace-ID eller viewer i miljøet.
+pub fn trace_id_visning(
+    trace_id: Option<uuid::Uuid>,
+    partisjon: i32,
+    kafka_viewer: Option<&KafkaViewerLenker>,
+) -> Markup {
+    let tekst = trace_id_tekst(trace_id);
+    html! {
+        @if let (Some(trace_id), Some(kafka_viewer)) = (trace_id, kafka_viewer) {
+            a href=(kafka_viewer.trace_url(trace_id, partisjon)) target="_blank" rel="noopener" {
+                (tekst)
+                span.skjult { " (søk i Kafka-viewer, åpnes i ny fane)" }
+            }
+        } @else {
+            (tekst)
+        }
+    }
 }
 
 pub fn varighet_tekst(ms: i64) -> String {
@@ -309,6 +330,28 @@ mod tests {
         let id = uuid::Uuid::parse_str("0af7651916cd43dd8448eb211c80319c").unwrap();
         assert_eq!(trace_id_tekst(Some(id)), "0af7651916cd43dd8448eb211c80319c");
         assert_eq!(trace_id_tekst(None), "–");
+    }
+
+    #[test]
+    fn trace_id_lenker_til_kafka_viewer_bare_nar_begge_finnes() {
+        use paw_rust_base::env::RuntimeEnv;
+
+        let id = uuid::Uuid::parse_str("0af7651916cd43dd8448eb211c80319c").unwrap();
+        let viewer = KafkaViewerLenker::for_miljo(
+            &RuntimeEnv::DevGcp,
+            vec!["paw.b-v1".into(), "paw.a-v1".into()],
+        )
+        .unwrap();
+        let html = trace_id_visning(Some(id), 4, Some(&viewer)).into_string();
+        assert_eq!(
+            html,
+            "<a href=\"https://kafka-viewer-arbeidssoekerregisteret.intern.dev.nav.no/trace?trace_id=0af7651916cd43dd8448eb211c80319c&amp;topic=paw.a-v1&amp;topic=paw.b-v1&amp;partisjon=4\" target=\"_blank\" rel=\"noopener\">0af7651916cd43dd8448eb211c80319c<span class=\"skjult\"> (søk i Kafka-viewer, åpnes i ny fane)</span></a>"
+        );
+        assert_eq!(
+            trace_id_visning(Some(id), 4, None).into_string(),
+            "0af7651916cd43dd8448eb211c80319c"
+        );
+        assert_eq!(trace_id_visning(None, 4, Some(&viewer)).into_string(), "–");
     }
 
     #[test]

@@ -13,8 +13,9 @@ use super::detaljer::FunnNokkel;
 
 use super::html::{
     Fane, Valg, alvorlighet_merke, kode_tekst, regel_med_hjelp, regel_navn, tidspunkt_tekst,
-    trace_id_tekst, varighet_tekst,
+    trace_id_visning, varighet_tekst,
 };
+use super::kafka_viewer::KafkaViewerLenker;
 use super::sporringer::{
     FunnAntall, FunnRad, MAKS_FUNN_I_LISTE, MAKS_SIGNATURFEIL_I_LISTE, ManglerTraceId, RegelStatus,
     SignaturAntall, Signaturfeil, TopicStatus, Toppfelt,
@@ -212,7 +213,12 @@ fn fordeling(segmentbredder: [u32; 3]) -> Markup {
     }
 }
 
-pub fn funn(valg: &Valg, antall: &[FunnAntall], rader: &[FunnRad]) -> Markup {
+pub fn funn(
+    valg: &Valg,
+    antall: &[FunnAntall],
+    rader: &[FunnRad],
+    kafka_viewer: Option<&KafkaViewerLenker>,
+) -> Markup {
     let regel = valg.regel.and_then(RegelId::fra_i16);
     let rader_antall = funn_diagram_beregning(antall);
     html! {
@@ -285,7 +291,7 @@ pub fn funn(valg: &Valg, antall: &[FunnAntall], rader: &[FunnRad]) -> Markup {
                         td.tall { (f.record_offset) }
                         td { (tidspunkt_tekst(f.record_timestamp_ms)) }
                         td { (f.meldingstype.as_deref().unwrap_or(STREK)) }
-                        td.mono { (trace_id_tekst(f.trace_id)) }
+                        td.mono { (trace_id_visning(f.trace_id, f.record_partition, kafka_viewer)) }
                     }
                 } }
             } }
@@ -327,7 +333,11 @@ fn signatur_problem(status: SignatureStatus) -> &'static str {
     }
 }
 
-pub fn signatur(antall: &[SignaturAntall], feil: &[Signaturfeil]) -> Markup {
+pub fn signatur(
+    antall: &[SignaturAntall],
+    feil: &[Signaturfeil],
+    kafka_viewer: Option<&KafkaViewerLenker>,
+) -> Markup {
     html! {
         h2 { "Signaturfeil per topic" }
         p.dempet { "Usignerte meldinger fra før signatur ble påkrevd regnes ikke som feil." }
@@ -360,7 +370,7 @@ pub fn signatur(antall: &[SignaturAntall], feil: &[Signaturfeil]) -> Markup {
                         td { (signatur_status_tekst(f.signature_status)) }
                         td.bryt { (signatur_problem(f.signature_status)) }
                         td { (f.key_id.as_deref().unwrap_or(STREK)) }
-                        td.mono { (trace_id_tekst(f.trace_id)) }
+                        td.mono { (trace_id_visning(f.trace_id, f.record_partition, kafka_viewer)) }
                     }
                 } }
             } }
@@ -394,6 +404,65 @@ mod tests {
     use crate::features::regler::regelversjon::Regelversjon;
 
     #[test]
+    fn funn_og_signaturfeil_lenker_trace_id_med_radens_partisjon() {
+        use crate::features::innlesing::metadata::record_metadata_id::RecordMetadataId;
+        use paw_rust_base::env::RuntimeEnv;
+
+        let trace_id = uuid::Uuid::parse_str("0af7651916cd43dd8448eb211c80319c").unwrap();
+        let viewer =
+            KafkaViewerLenker::for_miljo(&RuntimeEnv::ProdGcp, vec!["paw.a-v1".into()]).unwrap();
+        let rad = |trace_id| FunnRad {
+            record_metadata_id: RecordMetadataId::new(1),
+            regel: RegelId::StartetErSignert,
+            regelversjon: Regelversjon::new(1),
+            kode: 1,
+            alvorlighet: Alvorlighet::Kritisk,
+            topic: "paw.a-v1".into(),
+            record_partition: 3,
+            record_offset: 10,
+            record_timestamp_ms: None,
+            meldingstype: None,
+            trace_id,
+        };
+        let html = funn(
+            &Valg::fane(Fane::Funn),
+            &[],
+            &[rad(Some(trace_id)), rad(None)],
+            Some(&viewer),
+        )
+        .into_string();
+        assert_eq!(html.matches("intern.nav.no/trace?").count(), 1);
+        assert!(html.contains(
+            "trace_id=0af7651916cd43dd8448eb211c80319c&amp;topic=paw.a-v1&amp;partisjon=3"
+        ));
+        assert!(html.contains("<td class=\"mono\">–</td>"));
+
+        let html = signatur(
+            &[SignaturAntall {
+                topic: "paw.a-v1".into(),
+                signature_status: SignatureStatus::SignatureMismatch,
+                antall: 1,
+            }],
+            &[Signaturfeil {
+                topic: "paw.a-v1".into(),
+                record_partition: 5,
+                record_offset: 1,
+                record_timestamp_ms: None,
+                signature_status: SignatureStatus::SignatureMismatch,
+                key_id: None,
+                trace_id: Some(trace_id),
+            }],
+            Some(&viewer),
+        )
+        .into_string();
+        assert!(html.contains("topic=paw.a-v1&amp;partisjon=5"));
+
+        let html = funn(&Valg::fane(Fane::Funn), &[], &[rad(Some(trace_id))], None).into_string();
+        assert!(!html.contains("/trace?"));
+        assert!(html.contains("<td class=\"mono\">0af7651916cd43dd8448eb211c80319c</td>"));
+    }
+
+    #[test]
     fn tekst_fra_databasen_escapes() {
         let html = signatur(
             &[SignaturAntall {
@@ -410,6 +479,7 @@ mod tests {
                 key_id: Some("<i>".into()),
                 trace_id: None,
             }],
+            None,
         )
         .into_string();
         assert!(!html.contains("<b>"));
@@ -446,7 +516,7 @@ mod tests {
                 antall: 2,
             },
         ];
-        let html = funn(&valg, &antall, &[]).into_string();
+        let html = funn(&valg, &antall, &[], None).into_string();
         assert_eq!(
             html.matches("<summary>Startet-hendelsen er signert</summary>")
                 .count(),
@@ -532,6 +602,7 @@ mod tests {
                 antall: 1,
             }],
             &[],
+            None,
         )
         .into_string();
 

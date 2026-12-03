@@ -39,6 +39,7 @@ fn state() -> VisState {
             .connect_lazy("postgres://unused:unused@localhost/unused")
             .unwrap(),
         hwm_version: 1,
+        kafka_viewer: None,
     }
 }
 
