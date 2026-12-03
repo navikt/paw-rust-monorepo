@@ -3354,6 +3354,7 @@ dependencies = [
  "axum",
  "rustls",
  "serde",
+ "serde-env-field",
  "temp-env",
  "thiserror 2.0.21",
  "tokio",

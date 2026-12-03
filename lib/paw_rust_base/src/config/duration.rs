@@ -1,9 +1,11 @@
 pub mod iso8601 {
     use serde::{Deserialize, Deserializer};
+    use serde_env_field::EnvField;
     use std::time::Duration;
 
+    /// Støtter `${ENV_VAR}` og `${ENV_VAR:-default}` i tillegg til ISO 8601-verdier direkte.
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
-        let s = String::deserialize(d)?;
+        let s = EnvField::<String>::deserialize(d)?.into_inner();
         parse(&s).map_err(serde::de::Error::custom)
     }
 
@@ -53,5 +55,57 @@ pub mod iso8601 {
             return Err(format!("trailing characters: '{}'", &s[num_start..]));
         }
         Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+    use std::time::Duration;
+
+    #[derive(Debug, Deserialize)]
+    struct Config {
+        #[serde(deserialize_with = "super::iso8601::deserialize")]
+        interval: Duration,
+    }
+
+    fn parse(toml: &str) -> Result<Config, toml::de::Error> {
+        toml::from_str(toml)
+    }
+
+    #[test]
+    fn leser_iso8601_direkte() {
+        let config = parse(r#"interval = "PT1H30M""#).unwrap();
+        assert_eq!(config.interval, Duration::from_secs(5400));
+    }
+
+    #[test]
+    fn leser_iso8601_fra_miljoevariabel() {
+        temp_env::with_var("PAW_TEST_DURATION_INTERVAL", Some("PT12H"), || {
+            let config = parse(r#"interval = "${PAW_TEST_DURATION_INTERVAL}""#).unwrap();
+            assert_eq!(config.interval, Duration::from_secs(43_200));
+        });
+    }
+
+    #[test]
+    fn bruker_default_naar_miljoevariabel_mangler() {
+        temp_env::with_var_unset("PAW_TEST_DURATION_MANGLER", || {
+            let config = parse(r#"interval = "${PAW_TEST_DURATION_MANGLER:-PT10M}""#).unwrap();
+            assert_eq!(config.interval, Duration::from_secs(600));
+        });
+    }
+
+    #[test]
+    fn feiler_naar_miljoevariabel_mangler() {
+        temp_env::with_var_unset("PAW_TEST_DURATION_MANGLER", || {
+            assert!(parse(r#"interval = "${PAW_TEST_DURATION_MANGLER}""#).is_err());
+        });
+    }
+
+    #[test]
+    fn feiler_paa_ugyldig_verdi_fra_miljoevariabel() {
+        temp_env::with_var("PAW_TEST_DURATION_UGYLDIG", Some("10M"), || {
+            assert!(parse(r#"interval = "${PAW_TEST_DURATION_UGYLDIG}""#).is_err());
+        });
     }
 }

@@ -15,6 +15,7 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 axum = { workspace = true, optional = true }
 rustls = { workspace = true }
+serde-env-field = { workspace = true }
 
 [dev-dependencies]
 temp-env = { workspace = true }
