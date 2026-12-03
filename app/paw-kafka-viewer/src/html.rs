@@ -25,6 +25,11 @@ form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding
 .tema button { margin-left: .5rem; font: inherit; padding: 0 .3rem; }
 .js .tema button { display: none; }
 .sok fieldset { border: 1px solid var(--kantlinje); margin: .5rem 0; }
+.topic-felt { min-inline-size: 0; }
+.topic-valg { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem 1.5rem; }
+.topic-valg label { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; margin: 0; }
+.topic-valg input { flex-shrink: 0; margin: .3em 0 0; }
+.topic-valg span { min-width: 0; overflow-wrap: anywhere; }
 .felt-trace, .felt-regex, .regex-hjelp, .regex-info { display: none; }
 .sok:has(input[name="modus"][value="trace"]:checked) .felt-trace { display: inline-block; }
 .sok:has(input[name="modus"][value="regex"]:checked) .felt-regex { display: inline-block; }
@@ -183,6 +188,35 @@ fn regex_hjelp() -> Markup {
 pub const TEMA_JS: &str = r#"document.documentElement.classList.add("js");
 const temaskjema = document.querySelector("form.tema");
 temaskjema?.addEventListener("change", () => temaskjema.requestSubmit());
+
+const topicvalg = document.querySelector(".topic-valg");
+if (topicvalg) {
+    const labels = [...topicvalg.querySelectorAll("label")];
+    const context = document.createElement("canvas").getContext("2d");
+    const oppdaterKolonner = () => {
+        if (!context || labels.length === 0) return;
+        let kolonnebredde = 0;
+        for (const label of labels) {
+            const tekst = label.querySelector("span");
+            const checkbox = label.querySelector("input");
+            context.font = getComputedStyle(tekst).font;
+            const bredde = context.measureText(tekst.textContent).width
+                + checkbox.getBoundingClientRect().width
+                + parseFloat(getComputedStyle(label).columnGap);
+            kolonnebredde = Math.max(kolonnebredde, Math.ceil(bredde) + 2);
+        }
+        const gap = parseFloat(getComputedStyle(topicvalg).columnGap);
+        const antall = Math.max(1, Math.min(labels.length,
+            Math.floor((topicvalg.clientWidth + gap) / (kolonnebredde + gap))));
+        const kolonner = `repeat(${antall}, minmax(0, 1fr))`;
+        if (topicvalg.style.gridTemplateColumns !== kolonner) {
+            topicvalg.style.gridTemplateColumns = kolonner;
+        }
+    };
+    new ResizeObserver(oppdaterKolonner).observe(topicvalg);
+    document.fonts.ready.then(oppdaterKolonner);
+    oppdaterKolonner();
+}
 "#;
 
 pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
@@ -200,12 +234,14 @@ pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
                 (temavelger(tema))
                 h1 { "Kafka-viewer" }
                 form.sok method="post" action="/sok" {
-                    fieldset {
+                    fieldset.topic-felt {
                         legend { "Topics" }
-                        @for option in topics {
-                            label {
-                                input type="checkbox" name="topic" value=(option) checked[p.topics.contains(option)];
-                                " " (option)
+                        div.topic-valg {
+                            @for option in topics {
+                                label {
+                                    input type="checkbox" name="topic" value=(option) checked[p.topics.contains(option)];
+                                    span { (option) }
+                                }
                             }
                         }
                     }
@@ -484,6 +520,38 @@ mod tests {
         let standard = side(&[], &Søkeparam::default(), Tema::Auto);
         assert!(standard.contains("value=\"en\" selected"));
         assert!(!standard.contains("value=\"alle\" selected"));
+    }
+
+    #[test]
+    fn topicrutenett_bevarer_navn_rekkefølge_og_valgte_topics() {
+        let topics = vec!["kort".to_string(), format!("langt-{}", "topic".repeat(30))];
+        let param = Søkeparam {
+            topics: vec![topics[1].clone()],
+            ..Søkeparam::default()
+        };
+        let rendered = side(&topics, &param, Tema::Auto);
+        assert!(rendered.contains(
+            "<fieldset class=\"topic-felt\"><legend>Topics</legend><div class=\"topic-valg\">"
+        ));
+        assert!(rendered.contains("value=\"kort\"><span>kort</span>"));
+        assert!(rendered.contains(&format!(
+            "value=\"{}\" checked><span>{}</span>",
+            topics[1], topics[1]
+        )));
+        assert!(
+            rendered.find("<span>kort</span>").unwrap()
+                < rendered
+                    .find(&format!("<span>{}</span>", topics[1]))
+                    .unwrap()
+        );
+        assert!(super::css().contains(".topic-felt { min-inline-size: 0; }"));
+        assert!(
+            super::css().contains(".topic-valg span { min-width: 0; overflow-wrap: anywhere; }")
+        );
+        assert!(
+            side(&[], &Søkeparam::default(), Tema::Auto)
+                .contains("<div class=\"topic-valg\"></div>")
+        );
     }
 
     #[test]
