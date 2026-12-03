@@ -70,7 +70,9 @@ impl<S: HendelseProducer> PeriodeProcessor<S> {
                 Ok(rows_affected)
             }
             None => {
-                tracing::debug!("Ingen arbeidssøker funnet for periode-id");
+                tracing::info!(
+                    "Ingen arbeidssøker funnet for periode-id. Muligens allerede slettet"
+                );
                 Ok(0)
             }
         }

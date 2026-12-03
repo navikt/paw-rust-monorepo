@@ -203,7 +203,7 @@ pub async fn update_resultat(
     periode_id: &Uuid,
     synk_id: &Uuid,
     til: &SynkStatus,
-) -> anyhow::Result<u64> {
+) -> Result<u64, sqlx::Error> {
     let result = sqlx::query(
         r#"
         UPDATE tiltak_synk

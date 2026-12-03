@@ -267,7 +267,6 @@ async fn endret_tidspunkt_publiserer_paa_nytt() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "rød sone: tombstone når alle deltakelser er borte"]
 async fn alt_borte_gir_tombstone_og_sletter_kontrollrader() {
     let pool = init_pool().await;
     let v = TestData::from_identitetsnummer("01017012345");
