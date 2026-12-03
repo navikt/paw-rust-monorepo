@@ -25,10 +25,12 @@ form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding
 .tema button { margin-left: .5rem; font: inherit; padding: 0 .3rem; }
 .js .tema button { display: none; }
 .sok fieldset { border: 1px solid var(--kantlinje); margin: .5rem 0; }
-.felt-trace, .felt-regex, .regex-hjelp { display: none; }
+.felt-trace, .felt-regex, .regex-hjelp, .regex-info { display: none; }
 .sok:has(input[name="modus"][value="trace"]:checked) .felt-trace { display: inline-block; }
 .sok:has(input[name="modus"][value="regex"]:checked) .felt-regex { display: inline-block; }
 .sok:has(input[name="modus"][value="regex"]:checked) .regex-hjelp { display: block; }
+.sok:has(input[name="modus"][value="regex"]:checked) .regex-info { display: block; }
+.regex-info { max-width: 52rem; }
 .regex-hjelp > summary { white-space: normal; overflow: visible; }
 .regex-hjelp code { overflow-wrap: anywhere; }
 .regex-eksempler { list-style: none; padding: 0; max-width: 52rem; }
@@ -232,6 +234,11 @@ pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
                     }
                     label.felt-trace { "Trace-id " input name="trace_id" pattern="[0-9a-f]{32}" size="34" value=(p.trace_id); }
                     label.felt-regex { "Regex " input name="regex" maxlength="1000" size="40" value=(p.regex); }
+                    p.regex-info {
+                        "Søket kjøres før formatering for visning. Avro-objekter søkes som kompakt JSON, "
+                        "mens tekstmeldinger søkes slik de er mottatt. Bare treff formateres. "
+                        "Ikke baser uttrykket på innrykk eller linjeskift i resultatvisningen."
+                    }
                     (regex_hjelp())
                     button type="submit" { "Søk" }
                     " "
@@ -490,7 +497,18 @@ mod tests {
         assert!(
             rendered.contains("<details class=\"regex-hjelp\"><summary>Hjelp med regex</summary>")
         );
-        assert!(super::css().contains(".felt-trace, .felt-regex, .regex-hjelp { display: none; }"));
+        assert!(
+            super::css()
+                .contains(".felt-trace, .felt-regex, .regex-hjelp, .regex-info { display: none; }")
+        );
+        assert!(super::css().contains(
+            ".sok:has(input[name=\"modus\"][value=\"regex\"]:checked) .regex-info { display: block; }"
+        ));
+        let info_posisjon = rendered.find("<p class=\"regex-info\">").unwrap();
+        let hjelp_posisjon = rendered.find("<details class=\"regex-hjelp\">").unwrap();
+        assert!(info_posisjon < hjelp_posisjon);
+        assert!(rendered.contains("Avro-objekter søkes som kompakt JSON"));
+        assert!(rendered.contains("tekstmeldinger søkes slik de er mottatt"));
         assert!(super::css().contains(
             ".sok:has(input[name=\"modus\"][value=\"regex\"]:checked) .regex-hjelp { display: block; }"
         ));
