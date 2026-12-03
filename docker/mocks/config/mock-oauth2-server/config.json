@@ -37,6 +37,22 @@
                         "name": "Nav Navesen",
                         "NAVident": "Z123456"
                     }
+                },
+                {
+                    "requestParam": "client_id",
+                    "match": "paw-arbeidssoekerregisteret-tiltak-kafka-adapter",
+                    "claims": {
+                        "iss": "http://localhost:8081/azure",
+                        "sub": "admin@paw-arbeidssoekerregisteret-tiltak-kafka-adapter",
+                        "aud": [
+                            "paw-arbeidssoekerregisteret-tiltak-kafka-adapter"
+                        ],
+                        "oid": "84a9421a-610d-4258-ac2c-bae144216f14",
+                        "azp": "87f8731e-28bf-48c9-b1ef-585e147aa0ae",
+                        "azp_name": "local:paw:paw-arbeidssoekerregisteret-tiltak-kafka-adapter",
+                        "name": "Nav Navesen",
+                        "NAVident": "Z123456"
+                    }
                 }
             ]
         }

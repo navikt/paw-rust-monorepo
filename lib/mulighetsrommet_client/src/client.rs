@@ -22,7 +22,7 @@ impl MulighetsrommetClient {
         config: MulighetsrommetClientConfig,
         http_client: reqwest::Client,
         token_client: Arc<dyn M2MTokenClient + Send + Sync>,
-    ) -> Self {
+    ) -> Arc<Self> {
         Self::new(
             config.url.into_inner(),
             config.target_scope.into_inner(),
@@ -36,15 +36,15 @@ impl MulighetsrommetClient {
         scope: String,
         http_client: reqwest::Client,
         token_client: Arc<dyn M2MTokenClient + Send + Sync>,
-    ) -> Self {
-        Self {
+    ) -> Arc<Self> {
+        Arc::new(Self {
             inner: Arc::new(Inner {
                 url: format!("{}/api/v1/historikk", url.trim_end_matches('/')),
                 scope,
                 http_client,
                 token_client,
             }),
-        }
+        })
     }
 
     #[tracing::instrument(skip_all)]

@@ -55,7 +55,7 @@ pub struct TiltakshistorikkBatchProcessor<S: HendelseProducer> {
     config: Arc<AppConfig>,
     pg_pool: PgPool,
     key_gen_client: Arc<PawKeyGenClient>,
-    mulighetsrommet_client: MulighetsrommetClient,
+    mulighetsrommet_client: Arc<MulighetsrommetClient>,
     producer: Arc<S>,
     synkronisert: u32,
     feilet: u32,
@@ -94,7 +94,7 @@ impl<S: HendelseProducer + Send + Sync> TiltakshistorikkBatchProcessor<S> {
         config: Arc<AppConfig>,
         pg_pool: PgPool,
         key_gen_client: Arc<PawKeyGenClient>,
-        mulighetsrommet_client: MulighetsrommetClient,
+        mulighetsrommet_client: Arc<MulighetsrommetClient>,
         producer: Arc<S>,
     ) -> Self {
         Self {

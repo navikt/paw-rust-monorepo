@@ -15,7 +15,7 @@ pub struct TiltakSynkJobb<S: HendelseProducer> {
     pg_pool: PgPool,
     tiltak_synk_service: Arc<TiltakSynkService>,
     key_gen_client: Arc<PawKeyGenClient>,
-    mulighetsrommet_client: MulighetsrommetClient,
+    mulighetsrommet_client: Arc<MulighetsrommetClient>,
     producer: Arc<S>,
 }
 
@@ -25,7 +25,7 @@ impl<S: HendelseProducer + Send + Sync> TiltakSynkJobb<S> {
         pg_pool: PgPool,
         tiltak_synk_service: Arc<TiltakSynkService>,
         key_gen_client: Arc<PawKeyGenClient>,
-        mulighetsrommet_client: MulighetsrommetClient,
+        mulighetsrommet_client: Arc<MulighetsrommetClient>,
         producer: Arc<S>,
     ) -> Arc<Self> {
         Arc::new(Self {

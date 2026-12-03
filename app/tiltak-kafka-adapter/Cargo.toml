@@ -24,6 +24,8 @@ nais_schema_registry = { path = "../../lib/nais_schema_registry" }
 paw_key_gen_client = { path = "../../lib/paw_key_gen_client" }
 mulighetsrommet_client = { path = "../../lib/mulighetsrommet_client" }
 texas_client = { path = "../../lib/texas_client" }
+paw_error_handling = { path = "../../lib/paw_error_handling" }
+paw_oauth2_resource_server = { path = "../../lib/paw_oauth2_resource_server" }
 
 sqlx = { workspace = true }
 chrono = { workspace = true }

@@ -28,7 +28,7 @@ impl ClientFactory {
         ))
     }
 
-    pub fn create_mulighetsrommet_client(&self) -> MulighetsrommetClient {
+    pub fn create_mulighetsrommet_client(&self) -> Arc<MulighetsrommetClient> {
         MulighetsrommetClient::new(
             self.mockito_server_url.clone(),
             "mulighetsrommet-scope".to_string(),

@@ -11,7 +11,7 @@ use texas_client::token_client::M2MTokenClient;
 use token_client_stub::TokenClientStub;
 use uuid::Uuid;
 
-fn client(url: String) -> MulighetsrommetClient {
+fn client(url: String) -> Arc<MulighetsrommetClient> {
     MulighetsrommetClient::from_config(
         MulighetsrommetClientConfig {
             url: url.into(),
@@ -70,7 +70,10 @@ async fn sends_identities_and_bearer_token_and_reads_history() {
     let Deltakelse::TeamTiltakAvtale(avtale) = &response.historikk[0] else {
         panic!("Forventet TeamTiltakAvtale");
     };
-    assert_eq!(avtale.id, Uuid::parse_str("33db07b1-f24d-4147-b24e-4cc737733d25").expect("Malformed ID"));
+    assert_eq!(
+        avtale.id,
+        Uuid::parse_str("33db07b1-f24d-4147-b24e-4cc737733d25").expect("Malformed ID")
+    );
     assert_eq!(avtale.status, TeamTiltakStatus::Gjennomfores);
     mock.assert_async().await;
 }

@@ -8,6 +8,8 @@ metadata:
 spec:
   image: {{ image }}
   port: 8080
+  ingresses:
+    - https://tiltakshistorikk-arbeidssoekerregisteret.intern.dev.nav.no
   env:
     - name: RUST_BACKTRACE
       value: "1"
@@ -67,6 +69,10 @@ spec:
           - name: tiltak
             envVarPrefix: DB_TILTAK
   accessPolicy:
+    inbound:
+      rules:
+        - application: azure-token-generator
+          namespace: nais
     outbound:
       rules:
         - application: paw-kafka-key-generator
