@@ -7,6 +7,7 @@ use mulighetsrommet_client::client::MulighetsrommetClient;
 use paw_key_gen_client::client::PawKeyGenClient;
 use sqlx::PgPool;
 use std::sync::Arc;
+use std::time::Instant;
 use uuid::Uuid;
 
 pub struct TiltakSynkJobb<S: HendelseProducer> {
@@ -39,6 +40,7 @@ impl<S: HendelseProducer + Send + Sync> TiltakSynkJobb<S> {
 
     #[tracing::instrument(skip_all)]
     pub async fn run(&self, synk_id: Uuid) -> BatchResult {
+        let start = Instant::now();
         tracing::info!("Starter synkronisering av tiltakshistorikk");
 
         // Steg 1
@@ -82,15 +84,25 @@ impl<S: HendelseProducer + Send + Sync> TiltakSynkJobb<S> {
         );
 
         // Steg 5
-        let slutt = match self
-            .tiltak_synk_service
-            .prosesser_ventende(&synk_id, &mut processor)
-            .await
-        {
-            Ok(slutt) => Some(slutt),
+        let (kvote, slutt) = match self.tiltak_synk_service.beregn_kvote().await {
+            Ok(kvote) => {
+                metrics::registrer_kvote(kvote);
+                let slutt = match self
+                    .tiltak_synk_service
+                    .prosesser_ventende(&synk_id, kvote, &mut processor)
+                    .await
+                {
+                    Ok(slutt) => Some(slutt),
+                    Err(error) => {
+                        tracing::error!(error = %error, "Steg 5 feilet");
+                        None
+                    }
+                };
+                (kvote, slutt)
+            }
             Err(error) => {
-                tracing::error!(error = %error, "Steg 5 feilet");
-                None
+                tracing::error!(error = %error, "Steg 5 feilet: kunne ikke beregne kvote");
+                (0, None)
             }
         };
 
@@ -103,11 +115,15 @@ impl<S: HendelseProducer + Send + Sync> TiltakSynkJobb<S> {
                 0
             });
 
-        let result = processor.resultat(slutt, frigitt);
+        let result = processor.resultat(slutt, frigitt, kvote);
+        let varighet = start.elapsed();
+        metrics::registrer_varighet(varighet);
         tracing::info!(
             synkronisert = result.synkronisert,
             feilet = result.feilet,
             frigitt = result.frigitt,
+            kvote = result.kvote,
+            varighet_sekunder = varighet.as_secs_f64(),
             slutt = ?result.outcome,
             "Steg 5: Prosessert VENTER"
         );

@@ -38,11 +38,26 @@ pub struct SynkConfig {
     pub maks_feil_per_kjoering: u32,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
     pub publiser_timeout: Duration,
+    pub kvote_faktor: f64,
+    #[serde(deserialize_with = "duration::iso8601::deserialize")]
+    pub aktiv_timeout: Duration,
 }
 
 impl SynkConfig {
     pub fn synk_interval_grensed(&self) -> anyhow::Result<DateTime<Utc>> {
         Ok(Utc::now() - chrono::Duration::from_std(self.synk_interval)?)
+    }
+
+    pub fn aktiv_timeout_grensed(&self) -> anyhow::Result<DateTime<Utc>> {
+        Ok(Utc::now() - chrono::Duration::from_std(self.aktiv_timeout)?)
+    }
+
+    /// Antall rader én kjøring kan claime, slik at alle rader synkes i løpet av `synk_interval`.
+    /// Minst `batch_size`, så små tabeller ikke synkes én rad per kjøring.
+    pub fn kvote(&self, antall_rader: i64) -> i64 {
+        let andel = self.task_interval.as_secs_f64() / self.synk_interval.as_secs_f64();
+        let kvote = (antall_rader as f64 * andel * self.kvote_faktor).ceil() as i64;
+        kvote.max(self.batch_size)
     }
 }
 
@@ -118,4 +133,51 @@ pub fn read_paw_key_gen_client_config() -> anyhow::Result<PawKeyGenClientConfig>
 pub fn read_mulighetsrommet_client_config() -> anyhow::Result<MulighetsrommetClientConfig> {
     let content = read_config_file!("mulighetsrommet_client_config.toml");
     Ok(read_toml_config::<MulighetsrommetClientConfig>(content)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(
+        task_interval: Duration,
+        synk_interval: Duration,
+        kvote_faktor: f64,
+        batch_size: i64,
+    ) -> SynkConfig {
+        SynkConfig {
+            aktivert: true,
+            task_interval,
+            synk_interval,
+            batch_size,
+            batch_grace_time: Duration::ZERO,
+            request_grace_time: Duration::ZERO,
+            maks_feil_per_rad: 10,
+            maks_feil_per_kjoering: 10,
+            publiser_timeout: Duration::from_secs(10),
+            kvote_faktor,
+            aktiv_timeout: Duration::from_mins(30),
+        }
+    }
+
+    #[test]
+    fn kvote_fordeler_rader_over_synk_interval() {
+        let config = config(Duration::from_mins(10), Duration::from_hours(12), 1.2, 100);
+        assert_eq!(config.kvote(200_000), 3334);
+    }
+
+    #[test]
+    fn kvote_rundes_opp() {
+        let config = config(Duration::from_mins(10), Duration::from_hours(12), 1.0, 1);
+        assert_eq!(config.kvote(73), 2);
+    }
+
+    #[test]
+    fn kvote_er_minst_batch_size() {
+        let config = config(Duration::from_mins(1), Duration::from_mins(10), 1.2, 10);
+        assert_eq!(config.kvote(0), 10);
+        assert_eq!(config.kvote(5), 10);
+        assert_eq!(config.kvote(50), 10);
+        assert_eq!(config.kvote(100), 12);
+    }
 }

@@ -1,0 +1,13 @@
+{
+    "request": {
+        "method": "POST",
+        "urlPathPattern": "/api/v2/hent"
+    },
+    "response": {
+        "status": 200,
+        "body": "{\"id\": {{math (jsonPath request.body '$.ident') '+' 0}}, \"key\": {{math (jsonPath request.body '$.ident') '*' -1}} }",
+        "headers": {
+            "Content-Type": "application/json"
+        }
+    }
+}

@@ -23,6 +23,10 @@ spec:
       value: "$(DB_TILTAK_SSLCERT)"
     - name: PGSSLKEY
       value: "$(DB_TILTAK_SSLKEY)"
+    - name: BATCH_TASK_INTERVAL
+      value: "PT15M"
+    - name: BATCH_SYNK_INTERVAL
+      value: "PT6H"
   replicas:
     min: 1
     max: 1

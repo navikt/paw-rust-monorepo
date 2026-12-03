@@ -131,9 +131,9 @@ impl From<&Deltakelse> for TiltakDeltakelseRow {
     }
 }
 
-impl Into<TiltakOpphav> for TiltakshistorikkOpphav {
-    fn into(self) -> TiltakOpphav {
-        match self {
+impl From<TiltakshistorikkOpphav> for TiltakOpphav {
+    fn from(opphav: TiltakshistorikkOpphav) -> Self {
+        match opphav {
             TiltakshistorikkOpphav::Arena => TiltakOpphav::Arena,
             TiltakshistorikkOpphav::TeamKomet => TiltakOpphav::TeamKomet,
             TiltakshistorikkOpphav::TeamTiltak => TiltakOpphav::TeamTiltak,

@@ -11,7 +11,7 @@ use paw_key_gen_client::client::PawKeyGenClient;
 use rdkafka::Message;
 use rdkafka::message::OwnedMessage;
 use schema_registry_converter::async_impl::schema_registry::SrSettings;
-use sqlx::{Error, Postgres, Transaction};
+use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -35,8 +35,8 @@ impl<S: HendelseProducer> PeriodeProcessor<S> {
     }
 
     #[tracing::instrument(skip_all)]
-    async fn periode_startet<'a>(
-        &'a self,
+    async fn periode_startet(
+        &self,
         tx: &mut Transaction<'_, Postgres>,
         row: ArbeidssoekerRow,
     ) -> anyhow::Result<u64> {
@@ -49,8 +49,8 @@ impl<S: HendelseProducer> PeriodeProcessor<S> {
     }
 
     #[tracing::instrument(skip_all)]
-    pub async fn periode_avsluttet<'a>(
-        &'a self,
+    pub async fn periode_avsluttet(
+        &self,
         tx: &mut Transaction<'_, Postgres>,
         periode_id: &Uuid,
         identitetsnummer: &str,
@@ -61,6 +61,7 @@ impl<S: HendelseProducer> PeriodeProcessor<S> {
                 let deltagelser = tiltak_deltakelse::select_by_periode_id(tx, periode_id).await?;
                 let rows_affected = arbeidssoeker::delete_by_periode_id(tx, periode_id).await?;
                 if !deltagelser.is_empty() {
+                    tracing::debug!("Sender tombstone-melding");
                     let response = self
                         .key_gen_client
                         .hent(identitetsnummer.to_string())

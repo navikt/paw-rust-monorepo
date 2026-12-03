@@ -5,10 +5,7 @@
     },
     "response": {
         "status": 200,
-        "jsonBody": {
-            "id": "{{jsonPath request.body '$.ident'}}",
-            "key": "-{{jsonPath request.body '$.ident'}}"
-        },
+        "body": "{\"id\": {{math (jsonPath request.body '$.ident') '+' 0}}, \"key\": {{math (jsonPath request.body '$.ident') '*' -1}} }",
         "headers": {
             "Content-Type": "application/json"
         }

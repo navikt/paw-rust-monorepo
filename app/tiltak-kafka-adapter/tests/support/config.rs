@@ -13,6 +13,8 @@ pub fn synk_config() -> SynkConfig {
         maks_feil_per_rad: 10,
         maks_feil_per_kjoering: 10,
         publiser_timeout: Duration::from_secs(10),
+        kvote_faktor: 1.2,
+        aktiv_timeout: Duration::from_mins(30),
     }
 }
 

@@ -48,6 +48,7 @@ async fn hele_kjoeringen_fra_init_til_ferdig() {
             synkronisert: 3,
             feilet: 0,
             frigitt: 0,
+            kvote: 100,
             outcome: Some(BatchOutcome::IngenVentende),
         }
     );
@@ -94,6 +95,7 @@ async fn feilstatus_fra_mulighetsrommet_gir_feilet() {
             synkronisert: 0,
             feilet: 3,
             frigitt: 0,
+            kvote: 100,
             outcome: Some(BatchOutcome::Stoppet),
         }
     );
@@ -156,6 +158,7 @@ async fn stopper_ved_maks_feil_og_frigir_resten() {
 
     let mut config = synk_config();
     config.batch_size = 4;
+    config.kvote_faktor = 24.0;
     let mocks = create_mocks_from_http_status(responses).await;
     let jobb = create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), TestProducer::new(None));
 

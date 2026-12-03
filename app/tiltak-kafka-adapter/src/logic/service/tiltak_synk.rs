@@ -33,7 +33,7 @@ impl TiltakSynkService {
 
     #[tracing::instrument(skip_all)]
     pub async fn prosesser_feilede(&self) -> anyhow::Result<Gjenoppretting> {
-        let grense = self.config.synk.synk_interval_grensed()?;
+        let grense = self.config.synk.aktiv_timeout_grensed()?;
         let mut tx = self.pg_pool.begin().await?;
         let avbrutt = tiltak_synk::update_status_by_betingelse(
             &mut tx,
@@ -93,20 +93,34 @@ impl TiltakSynkService {
     }
 
     #[tracing::instrument(skip_all)]
+    pub async fn beregn_kvote(&self) -> anyhow::Result<i64> {
+        let mut tx = self.pg_pool.begin().await?;
+        let antall = tiltak_synk::count(&mut tx).await?;
+        tx.commit().await?;
+        Ok(self.config.synk.kvote(antall))
+    }
+
+    #[tracing::instrument(skip_all)]
     pub async fn prosesser_ventende(
         &self,
         synk_id: &Uuid,
+        kvote: i64,
         processor: &mut (impl BatchProcessor + Send),
     ) -> anyhow::Result<BatchOutcome> {
+        let mut gjenstaar = kvote;
         loop {
+            if gjenstaar <= 0 {
+                return Ok(BatchOutcome::KvoteBrukt);
+            }
+            let grense = gjenstaar.min(self.config.synk.batch_size);
             let mut tx = self.pg_pool.begin().await?;
-            let rows =
-                tiltak_synk::select_batch(&mut tx, synk_id, self.config.synk.batch_size).await?;
+            let rows = tiltak_synk::select_batch(&mut tx, synk_id, grense).await?;
             tx.commit().await?;
 
             if rows.is_empty() {
                 return Ok(BatchOutcome::IngenVentende);
             }
+            gjenstaar -= rows.len() as i64;
             if processor.process(synk_id, rows).await.is_break() {
                 return Ok(BatchOutcome::Stoppet);
             }

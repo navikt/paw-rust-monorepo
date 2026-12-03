@@ -45,6 +45,19 @@ pub async fn select_by_periode_id(
 }
 
 #[tracing::instrument(skip_all)]
+pub async fn count(tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<i64> {
+    let count = sqlx::query_scalar(
+        r#"
+        SELECT COUNT(*)
+        FROM tiltak_synk
+        "#,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(count)
+}
+
+#[tracing::instrument(skip_all)]
 pub async fn count_by_status(
     tx: &mut Transaction<'_, Postgres>,
     status: &SynkStatus,

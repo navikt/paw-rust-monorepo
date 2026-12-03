@@ -19,6 +19,7 @@ use uuid::Uuid;
 pub enum BatchOutcome {
     IngenVentende,
     Stoppet,
+    KvoteBrukt,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -26,6 +27,7 @@ pub struct BatchResult {
     pub synkronisert: u32,
     pub feilet: u32,
     pub frigitt: u64,
+    pub kvote: i64,
     pub outcome: Option<BatchOutcome>,
 }
 
@@ -107,11 +109,12 @@ impl<S: HendelseProducer + Send + Sync> TiltakshistorikkBatchProcessor<S> {
         }
     }
 
-    pub fn resultat(&self, slutt: Option<BatchOutcome>, frigitt: u64) -> BatchResult {
+    pub fn resultat(&self, slutt: Option<BatchOutcome>, frigitt: u64, kvote: i64) -> BatchResult {
         BatchResult {
             synkronisert: self.synkronisert,
             feilet: self.feilet,
             frigitt,
+            kvote,
             outcome: slutt,
         }
     }

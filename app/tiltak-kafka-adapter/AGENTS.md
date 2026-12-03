@@ -80,10 +80,10 @@ Hver kjøring får en ny `synk_id` (UUIDv4) og kjører fem steg i fast rekkeføl
 | 1 | init | (ingen rad) → `VENTER` | periode i `arbeidssoekere` uten rad i `tiltak_synk` |
 | 2 | feilet | `FEILET` → `VENTER` | `antall_feil < maks_feil_per_rad` (10) |
 | 2 | feilet | `FEILET` → `AVBRUTT` | `antall_feil >= maks_feil_per_rad` |
-| 2 | feilet | `AKTIV` → `VENTER` | `status_endret < now - synk_interval` (krasjet instans) |
+| 2 | feilet | `AKTIV` → `VENTER` | `status_endret < now - aktiv_timeout` (krasjet instans) |
 | 3 | avbrutt | `AVBRUTT` → `VENTER`, `antall_feil = 0` | `sist_kjoert < now - synk_interval` (2 timer) |
 | 4 | ferdig | `FERDIG` → `VENTER`, `antall_feil = 0` | `sist_kjoert < now - synk_interval` (2 timer) |
-| 5 | normal | `VENTER` → `AKTIV` → `FERDIG`/`FEILET` | batcher på `batch_size` (100) til ingen `VENTER` gjenstår |
+| 5 | normal | `VENTER` → `AKTIV` → `FERDIG`/`FEILET` | batcher på `batch_size` (100) til ingen `VENTER` gjenstår eller kvoten er brukt |
 
 Steg 1–4 er idempotente og trygge å kjøre fra flere instanser samtidig.
 
@@ -121,13 +121,13 @@ WHERE status = $4 AND <betingelse>;
 | `SistKjoertFoer(t)` | `sist_kjoert < ($1 AT TIME ZONE 'UTC')` |
 | `SynkId(id)` | `synk_id = $1` |
 
-Tidsgrensen `t` regnes ut i Rust med `SynkConfig::synk_interval_grensed()` (`Utc::now() - synk_interval`) og bindes som `DateTime<Utc>`.
+Tidsgrensen `t` regnes ut i Rust med `SynkConfig::synk_interval_grensed()` (`Utc::now() - synk_interval`) eller `aktiv_timeout_grensed()` (`Utc::now() - aktiv_timeout`) og bindes som `DateTime<Utc>`.
 
 | Steg | `fra` → `til` | `Betingelse` | `nullstill_feil` |
 |---|---|---|---|
 | 2 | `FEILET` → `AVBRUTT` | `AntallFeilMinst(maks_feil_per_rad)` | `false` |
 | 2 | `FEILET` → `VENTER` | `AntallFeilUnder(maks_feil_per_rad)` | `false` |
-| 2 | `AKTIV` → `VENTER` | `StatusEndretFoer(grense)` | `false` |
+| 2 | `AKTIV` → `VENTER` | `StatusEndretFoer(aktiv_timeout-grense)` | `false` |
 | 3 | `AVBRUTT` → `VENTER` | `SistKjoertFoer(grense)` | `true` |
 | 4 | `FERDIG` → `VENTER` | `SistKjoertFoer(grense)` | `true` |
 | frigi | `AKTIV` → `VENTER` | `SynkId(synk_id)` | `false` |
@@ -190,6 +190,7 @@ Stoppbetingelse for batchløkken:
 1. Claim returnerer rader: behandle dem og hent neste batch.
 2. Claim returnerer 0 rader: løkken er ferdig (`BatchOutcome::IngenVentende`).
 3. Processoren ber om stopp (feilgrense nådd): løkken er ferdig (`BatchOutcome::Stoppet`).
+4. Kvoten er brukt opp: løkken er ferdig (`BatchOutcome::KvoteBrukt`). Se «Spredning av synk over 12 timer».
 
 Det trengs ingen ekstra sjekk mot `VENTER` og ingen teller for tomme claims.
 
@@ -255,7 +256,56 @@ Feil eller timeout etter sending kan bety at meldingen likevel ble levert. Rollb
 
 #### Producer
 
-`KafkaHendelseProducer` (`src/kafka/producer.rs`) lager en `FutureProducer` med `create_kafka_producer` (`src/kafka/factory.rs`) fra `KafkaConfig::rdkafka_client_config()`. `producer_config` fjerner konsumentinnstillingene og setter `acks=all`, `enable.idempotence=true`, `message.timeout.ms = publiser_timeout`, `queue.buffering.max.kbytes=1024`, `queue.buffering.max.messages=1000`, `linger.ms=0` og `compression.type=zstd`. `send` venter på leveringen og returnerer `Leveranse { partition, offset }`. Køventetiden er også `publiser_timeout`, så verste fall er omtrent 2 × `publiser_timeout`.
+`KafkaHendelseProducer` (`src/kafka/producer.rs`) lager en `FutureProducer` med `create_kafka_producer` (`src/kafka/factory.rs`) fra `KafkaConfig::rdkafka_client_config()`. `producer_config` fjerner konsumentinnstillingene og setter `acks=all`, `enable.idempotence=true`, `message.timeout.ms = publiser_timeout`, `queue.buffering.max.kbytes=1024`, `queue.buffering.max.messages=1000`, `linger.ms=0` og `compression.type=lz4`. lz4 er alltid med i librdkafka. zstd krever `zstd`-featuren på rdkafka, som workspace ikke har. `send` venter på leveringen og returnerer `Leveranse { partition, offset }`. Køventetiden er også `publiser_timeout`, så verste fall er omtrent 2 × `publiser_timeout`.
+
+### Spredning av synk over 12 timer (todo 12, utført)
+
+I prod er det ca. 200 000 arbeidssøkere. Hver arbeidssøker trenger maks 2 synk per døgn, så `synk_interval` blir `PT12H`. Lasten mot Mulighetsrommet skal fordeles jevnt over perioden og ikke komme i topper.
+
+#### Tall
+
+- 200 000 rader over 12 t gir 16 700 per time, 4,6 per sekund og 2 780 per kjøring med `task_interval = PT10M` (72 kjøringer per 12 t).
+- Hver rad gir ett kall til key-gen, ett til Mulighetsrommet, DB-arbeid og Kafka-sending ved endring. Radene behandles sekvensielt.
+- Med kvote 3 334 per kjøring må én instans bruke under 180 ms per rad for å bli ferdig innen `task_interval`.
+- Mulighetsrommet har ingen teknisk rate limit. Kvoten er vår egen beskyttelse.
+
+#### Hvorfor `synk_interval = PT12H` ikke er nok
+
+- Steg 5 tar alle `VENTER` til ingen gjenstår. Det finnes ingen grense per kjøring.
+- Ved utrulling har alle radene `sist_kjoert = epoch`. Første kjøring prøver da alle 200 000 i én topp.
+- Etterpå er `sist_kjoert` spredt bare over tiden toppen tok. Tok den 3 t, kommer alle 200 000 igjen i løpet av 3 t hvert 12. time.
+
+#### Løsning: dynamisk kvote per kjøring
+
+- Ved start av steg 5: `kvote = max(batch_size, ceil(antall_rader × task_interval / synk_interval × kvote_faktor))` (`SynkConfig::kvote`, `TiltakSynkService::beregn_kvote`). `antall_rader` er antall rader i `tiltak_synk` (`tiltak_synk::count`). Med 200 000 rader og `kvote_faktor = 1.2` blir kvoten 3 334 per kjøring. Minimum `batch_size` hindrer at små tabeller (lokalt, dev) synkes én rad per kjøring.
+- `prosesser_ventende(synk_id, kvote, processor)` claimer `min(batch_size, gjenstående kvote)` rader. Gjenstående kvote reduseres med antall claimede rader, også de som feiler. Når kvoten er brukt opp, stopper løkken med `BatchOutcome::KvoteBrukt`, også om det ikke var flere `VENTER`. Feiler beregningen av kvoten, hoppes steg 5 over (`slutt = None`, `kvote = 0`).
+- Rader som ikke rakk kvoten, blir stående i `VENTER` uten at `antall_feil` endres. Claim sorterer på `sist_kjoert`, så neste kjøring tar de eldste først.
+- Lasten jevner seg ut av seg selv. Med fast takt og FIFO på `sist_kjoert` blir `sist_kjoert` spredt jevnt over omtrent 10 t (12 t / 1,2) etter første runde. Det trengs ikke tilfeldighet eller hashing.
+- Ved utrulling tømmes de 200 000 `epoch`-radene over omtrent 10 t, ikke i én topp.
+- Nye perioder har `sist_kjoert = epoch` og kommer først i køen. De synkes i neste kjøring.
+- `kvote_faktor` over 1 gir slakk for vekst, `FEILET` og nye perioder. Med faktor under 1 vokser køen uten grense.
+- Kvoten gjelder per instans. To instanser gir dobbel takt. Prod kjører med én replica til målingene viser behov for mer.
+- `frigi_aktive` påvirkes ikke. Kvoten begrenser claim, så det blir ingen ekstra `AKTIV`-rader.
+
+#### Hengende `AKTIV` får egen timeout
+
+Steg 2 (`AKTIV` → `VENTER`) brukte `synk_interval`. Med 12 t ville rader fra en krasjet instans blitt liggende 12 t. `aktiv_timeout = "PT30M"` brukes i stedet, i `Betingelse::StatusEndretFoer`. Den må være mye lengre enn én kjøring. `AVBRUTT` og `FERDIG` → `VENTER` bruker fortsatt `synk_interval`.
+
+#### Forkastede alternativer
+
+| Alternativ | Hvorfor forkastet |
+|---|---|
+| Hash-bøtter (`hash(periode_id) mod 72`) | Nye perioder venter opptil 12 t, og retry av `FEILET` passer dårlig inn |
+| Bare jitter på `sist_kjoert` | Sprer sakte og stopper ikke toppen ved utrulling |
+| Fast `maks_per_kjoering` | Må justeres manuelt når antallet endrer seg |
+| Samtidighet i batchen nå | Utsatt til målinger viser at én instans ikke rekker kvoten |
+| Hendelser fra Komet, Tiltak eller Arena i stedet for polling | Utenfor scope |
+
+#### Observerbarhet
+
+- `paw_tiltak_kafka_adapter_synk_kjoering{type}` (gauge): `kvote` og `varighet_sekunder` for siste kjøring. Kølengden er `paw_tiltak_kafka_adapter_database{type="status_venter"}`. Vokser den over flere kjøringer, eller nærmer varigheten seg `task_interval`, rekker ikke instansen kvoten.
+- `BatchResult.kvote` og sluttloggen viser kvoten, varigheten og `slutt = KvoteBrukt` når løkken stoppet på kvoten.
+- `eldste_synkronisering_sekunder` blir normalt opptil omtrent 12 t. Varsel i Grafana må settes over det.
 
 ### Config
 
@@ -265,16 +315,18 @@ Feil eller timeout etter sending kan bety at meldingen likevel ble levert. Rollb
 [synk]
 aktivert = false              # false slår av hele synk-tasken
 task_interval = "PT10M"
-synk_interval = "PT2H"        # ventetid før FERDIG/AVBRUTT og hengende AKTIV går til VENTER
+synk_interval = "PT12H"       # ventetid før FERDIG/AVBRUTT går til VENTER, og perioden kvoten fordeles over
 batch_size = 100
 batch_grace_time = "PT0S"
 request_grace_time = "PT0S"
 maks_feil_per_rad = 10
 maks_feil_per_kjoering = 10
 publiser_timeout = "PT10S"    # leveringstimeout for Kafka (message.timeout.ms)
+kvote_faktor = 1.2            # slakk i kvoten per kjøring
+aktiv_timeout = "PT30M"       # ventetid før hengende AKTIV går til VENTER
 ```
 
-Lokalt er `aktivert = true`, `task_interval = "PT1M"`, `synk_interval = "PT10M"`, `batch_size = 10` og begge feilgrensene 3.
+Lokalt er `aktivert = true`, `task_interval = "PT1M"`, `synk_interval = "PT10M"`, `batch_size = 10`, begge feilgrensene 3, `kvote_faktor = 1.2` og `aktiv_timeout = "PT5M"`. Testene har `batch_size = 100`, så kvoten blir minst 100 og jobbtestene tar alle `VENTER` i én kjøring.
 
 Durations leses med `duration::iso8601::deserialize` til `std::time::Duration`. `SynkConfig::synk_interval_grensed()` gir tidsgrensen `Utc::now() - synk_interval`.
 
@@ -292,10 +344,10 @@ Scope bygges fra `NAIS_CLUSTER_NAME`, som Nais setter. Samme mønster som `tilga
 
 ### Kodestruktur
 
-- `src/model/dao/tiltak_synk.rs`: spørringer mot `tiltak_synk`. Produksjonskoden bruker `insert_manglende` (steg 1), `update_status_by_betingelse(fra, til, Betingelse, nullstill_feil)`, `update_resultat(periode_id, synk_id, til)`, `select_batch` (claim) og `select_status_statistikk` (metrikker). `Betingelse` er `AntallFeilMinst`, `AntallFeilUnder`, `StatusEndretFoer`, `SistKjoertFoer` eller `SynkId`. Tidsgrensen beregnes i Rust (`Utc::now() - synk_interval`). `TiltakSynkRow`, `insert`, `select_by_periode_id` og `count_by_status` ligger også her og brukes foreløpig bare av tester.
-- `src/logic/service/tiltak_synk.rs`: `TiltakSynkService` med de spissede overgangene, hver i egen transaksjon: `init_manglende`, `prosesser_feilede` (steg 2, med hengende `AKTIV`, returnerer `Gjenoppretting`), `prosesser_avbrutte` (steg 3), `prosesser_ferdige` (steg 4), `prosesser_ventende(synk_id, processor)` (steg 5, batchløkken, returnerer `BatchOutcome`) og `frigi_aktive(synk_id)`.
-- `src/logic/batch/process.rs`: `BatchOutcome` (`IngenVentende` eller `Stoppet`), `BatchResult`, `trait BatchProcessor` (`process(rows) -> ControlFlow<()>`) og `TiltakshistorikkBatchProcessor`. Callbacken er en trait og ikke en `AsyncFnMut`-closure, fordi futures fra async closures ikke blir `Send` og ikke kan kjøres i `tokio::spawn`. Processoren lages per kjøring og eier tellerne (`synkronisert`, `feilet`, `feil_teller`). `process_row` returnerer et `RowResult`, og `process` teller og sjekker `maks_feil_per_kjoering` per rad. Løkka eier `slutt`, `run` eier `frigitt`, og `resultat(slutt, frigitt)` setter sammen `BatchResult`.
-- `src/logic/batch/tiltak_synk.rs`: `TiltakSynkJobb` med `run(synk_id)` som kjører de fem stegene gjennom `TiltakSynkService` og returnerer `BatchResult`. Jobben lager en ny `TiltakshistorikkBatchProcessor` for steg 5 i hver kjøring.
+- `src/model/dao/tiltak_synk.rs`: spørringer mot `tiltak_synk`. Produksjonskoden bruker `insert_manglende` (steg 1), `update_status_by_betingelse(fra, til, Betingelse, nullstill_feil)`, `update_resultat(periode_id, synk_id, til)`, `select_batch` (claim), `count` (kvote) og `select_status_statistikk` (metrikker). `Betingelse` er `AntallFeilMinst`, `AntallFeilUnder`, `StatusEndretFoer`, `SistKjoertFoer` eller `SynkId`. Tidsgrensen beregnes i Rust (`Utc::now() - synk_interval`). `TiltakSynkRow`, `insert`, `select_by_periode_id` og `count_by_status` ligger også her og brukes foreløpig bare av tester.
+- `src/logic/service/tiltak_synk.rs`: `TiltakSynkService` med de spissede overgangene, hver i egen transaksjon: `init_manglende`, `prosesser_feilede` (steg 2, med hengende `AKTIV`, returnerer `Gjenoppretting`), `prosesser_avbrutte` (steg 3), `prosesser_ferdige` (steg 4), `beregn_kvote`, `prosesser_ventende(synk_id, kvote, processor)` (steg 5, batchløkken, returnerer `BatchOutcome`) og `frigi_aktive(synk_id)`.
+- `src/logic/batch/process.rs`: `BatchOutcome` (`IngenVentende`, `Stoppet` eller `KvoteBrukt`), `BatchResult`, `trait BatchProcessor` (`process(rows) -> ControlFlow<()>`) og `TiltakshistorikkBatchProcessor`. Callbacken er en trait og ikke en `AsyncFnMut`-closure, fordi futures fra async closures ikke blir `Send` og ikke kan kjøres i `tokio::spawn`. Processoren lages per kjøring og eier tellerne (`synkronisert`, `feilet`, `feil_teller`). `process_row` returnerer et `RowResult`, og `process` teller og sjekker `maks_feil_per_kjoering` per rad. Løkka eier `slutt`, `run` eier `frigitt` og `kvote`, og `resultat(slutt, frigitt, kvote)` setter sammen `BatchResult`.
+- `src/logic/batch/tiltak_synk.rs`: `TiltakSynkJobb` med `run(synk_id)` som kjører de fem stegene gjennom `TiltakSynkService` og returnerer `BatchResult`. Jobben lager en ny `TiltakshistorikkBatchProcessor` for steg 5 i hver kjøring, beregner kvoten og måler varigheten.
 - `src/kafka/producer.rs`: `trait HendelseProducer` med `send(arbeidssoeker_id, Melding)`, der `Melding` er `Verdi(&TiltakshistorikkHendelse)` eller `Tombstone`. `KafkaHendelseProducer`, `Leveranse` og `SendFeil`. `src/kafka/factory.rs`: `create_kafka_producer` og `producer_config`. `HendelseProducer` er eneste test-søm mot Kafka. Testene bruker `TestProducer` (`tests/support/producer.rs`), som registrerer meldingene, kan feile (`feilende()`) og kan slette ulåste perioder under sending.
 - `src/model/hendelse.rs`: `TiltakshistorikkHendelse` (JSON, camelCase) med `payload()` og `kafka_key(arbeidssoeker_id)`. `Debug` viser bare antall deltakelser. `From<TiltakshistorikkV1Response>` lager hendelsen.
 - `src/model/dao/tiltak_deltakelse.rs`: `TiltakDeltakelseRow`, `select_by_periode_id`, `erstatt(periode_id, rader)` (DELETE og så INSERT med `UNNEST`) og `count`.
@@ -311,6 +363,7 @@ Scope bygges fra `NAIS_CLUSTER_NAME`, som Nais setter. Samme mønster som `tilga
 Navn følger prefikset i kildekoden (`paw_tiltak_kafka_adapter_`). I tillegg kommer Kafka-konsumentmetrikkene.
 
 - `paw_tiltak_kafka_adapter_tiltakshistorikk_total{resultat}` (counter, `src/logic/metrics/tiltak_synk.rs`). `resultat` er `synkronisert`, `feilet`, `avbrutt`, `publisert` eller `uendret`. `process_row` øker `synkronisert` og `feilet` når statusoppdateringen traff en rad. Steg 2 øker `avbrutt` med antall rader som gikk til `AVBRUTT`. `synk_arbeidssoeker` øker `publisert` etter commit og `uendret` når `skal_endres` er usann.
+- `paw_tiltak_kafka_adapter_synk_kjoering{type}` (gauge, `src/logic/metrics/tiltak_synk.rs`): `kvote` og `varighet_sekunder` for siste kjøring.
 - `paw_tiltak_kafka_adapter_database{type}` (gauge, `src/logic/metrics/database.rs`), oppdatert i `metrics_task`. `arbeidssoekere_total` kommer fra `arbeidssoeker::count` og `deltakelser_total` fra `tiltak_deltakelse::count`. De andre verdiene kommer fra én spørring, `tiltak_synk::select_status_statistikk` (`GROUP BY status`), og `SynkStatistikk::fra_rader` regner dem ut:
   - `status_venter`, `status_aktiv`, `status_ferdig`, `status_feilet`, `status_avbrutt`: antall rader per status. Statuser uten rader får 0.
   - `eldste_synkronisering_sekunder`: `now - MIN(sist_kjoert)` over alle rader, 0 når tabellen er tom. Nye rader har `epoch` og gir høy verdi til første kjøring.
@@ -336,6 +389,7 @@ Navn følger prefikset i kildekoden (`paw_tiltak_kafka_adapter_`). I tillegg kom
 - Transaksjonen rundt Kafka-sendingen i steg 5
 - Tombstone i konsumenten ved periodeslutt
 - `skal_endres`, som avgjør hva som sendes
+- Kvoten i batchløkken (todo 12), som styrer lasten mot Mulighetsrommet. Implementert av assistenten, utvikleren reviewer.
 
 Assistenten implementerte SQL for samtidighet og avbruddslogikken. Utvikleren reviewer. I todo 11 skrev utvikleren `skal_endres`. Assistenten implementerte låsen i `avslutt_periode` og transaksjonen i `synk_arbeidssoeker` etter eksplisitt beskjed. Utvikleren reviewer.
 
@@ -355,8 +409,9 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
   - resultat: ok setter `FERDIG`, `sist_kjoert` og `antall_feil = 0`. Feil øker `antall_feil`. Feil `synk_id` gir 0 rader.
   - frigi: bare `AKTIV`-rader med egen `synk_id` går til `VENTER`.
   - statistikk: grupperer per status, teller `antall_feil >= 5` og finner eldste `sist_kjoert`.
-- Service (`tests/logic/tiltak_synk_service.rs`): init, steg 2–4, resultat og frigi gjennom `TiltakSynkService`.
-- Batchløkke (`tests/logic/tiltak_synk_service.rs`, `prosesser_ventende`): stopper når claim gir 0 rader, når alle `VENTER` er låst av en annen instans, og når processoren ber om stopp.
+- Service (`tests/logic/tiltak_synk_service.rs`): init, steg 2–4, resultat og frigi gjennom `TiltakSynkService`. Hengende `AKTIV` eldre enn `aktiv_timeout` (1 t mot 30 min) går til `VENTER`.
+- Batchløkke (`tests/logic/tiltak_synk_service.rs`, `prosesser_ventende`): stopper når claim gir 0 rader, når alle `VENTER` er låst av en annen instans, og når processoren ber om stopp. Kvoten stopper løkken (`[10, 5]` med kvote 15), resten står i `VENTER`, og de eldste `sist_kjoert` tas først med urørt `antall_feil`.
+- Kvote (`src/config.rs`, enhetstester): 200 000 rader gir 3 334, avrunding oppover og minst `batch_size`.
 - Metrikker: enhetstester av `SynkStatistikk::fra_rader` (tom tabell, summering og eldste synkronisering).
 - Jobb med testcontainers og mockito (`tests/batch/tiltak_synk_batch.rs`): hele kjøringen fra init til `FERDIG`, 401/403/5xx gir `FEILET`, slettet periode under kjøring, og kjøringen stopper ved feil nummer 10 med resten av batchen tilbake i `VENTER`. Publisering: første synk publiserer og lagrer kontrollrader, ingen historikk sender ingenting, andre synk uten endring publiserer ikke, endret tidspunkt publiserer, sendefeil gir `FEILET` uten kontrollrader, og alt borte gir tombstone og sletter kontrollradene.
 - `TestProducer` sletter bare ulåste perioder (`FOR UPDATE SKIP LOCKED`). En DELETE som venter på raden jobben har låst, gir vranglås mellom Rust og Postgres, og testen henger.
@@ -387,6 +442,12 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
     7. Flyten i steg 5: utført. Én transaksjon med `FOR UPDATE` på `arbeidssoekere` først, `update_resultat(FERDIG)` før send, og tombstone ved tom historikk.
     8. Tombstone i konsumenten: utført. `avslutt_periode` låser `arbeidssoekere` før kontrollradene leses.
     9. Oppdater denne fila: utført.
+12. `spredning`: utført (se «Spredning av synk over 12 timer»). Deloppgaver:
+    1. Config: `kvote_faktor = 1.2` og `aktiv_timeout = "PT30M"` i `SynkConfig` (lokalt og i nais). `synk_interval = "PT12H"` i nais. Lokalt beholdes korte intervaller. Utført.
+    2. `aktiv_timeout` i steg 2 for hengende `AKTIV`, med servicetest: utført.
+    3. 🔴 Kvote i `prosesser_ventende`: regn ut kvoten fra antall rader, claim `min(batch_size, rest)` og `BatchOutcome::KvoteBrukt`. Tester: kvoten stopper løkken, resten står i `VENTER` med urørt `antall_feil`, eldste `sist_kjoert` tas først, og kvoten er minst `batch_size`. Utført av assistenten etter eksplisitt beskjed, utvikleren reviewer.
+    4. Metrikker for varighet og kvote per kjøring (kølengde finnes i `status_venter`), og `kvote` i `BatchResult` og sluttloggen: utført.
+    5. Oppdater denne fila: utført.
 
 ## Åpne punkter
 
@@ -395,4 +456,5 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
 - Mål minnebruken med producer (limit 32Mi).
 - `isReady` mangler sjekk av database og konsument (se Nais).
 - Konsumenttester for Avro-flyten mangler (se Teststrategi).
+- Todo 12: mål varighet per kjøring og kølengde i prod før samtidighet eller flere replicas vurderes.
 - Dette er en betaversjon. Sikkerhetsgjennomgangen er utsatt og gjøres før prod.

@@ -8,6 +8,7 @@ use std::ops::ControlFlow;
 use tiltak_kafka_adapter::logic::batch::process::BatchOutcome;
 use tiltak_kafka_adapter::logic::service::tiltak_synk::{Gjenoppretting, TiltakSynkService};
 use tiltak_kafka_adapter::model::dao::tiltak_synk;
+use tiltak_kafka_adapter::model::dao::tiltak_synk::BatchTiltakSynkRow;
 use tiltak_kafka_adapter::model::status::SynkStatus;
 use uuid::Uuid;
 
@@ -182,6 +183,7 @@ async fn behandler_alle_batcher_til_ingen_venter() {
     let slutt = service
         .prosesser_ventende(
             &Uuid::new_v4(),
+            i64::MAX,
             &mut TestBatchProcessor(|rader: Vec<_>| {
                 batcher.push(rader.len());
                 ControlFlow::Continue(())
@@ -212,6 +214,7 @@ async fn avslutter_uten_aa_vente_naar_alle_venter_er_laast_av_annen_instans() {
         std::time::Duration::from_secs(5),
         service.prosesser_ventende(
             &Uuid::new_v4(),
+            i64::MAX,
             &mut TestBatchProcessor(|_| panic!("skal ikke behandle noe")),
         ),
     )
@@ -239,6 +242,7 @@ async fn stopper_naar_behandling_ber_om_det() {
     let slutt = service
         .prosesser_ventende(
             &Uuid::new_v4(),
+            i64::MAX,
             &mut TestBatchProcessor(|_| {
                 kall += 1;
                 ControlFlow::Break(())
@@ -249,4 +253,100 @@ async fn stopper_naar_behandling_ber_om_det() {
 
     assert_eq!(slutt, BatchOutcome::Stoppet);
     assert_eq!(kall, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hengende_aktiv_frigis_etter_aktiv_timeout() {
+    let pool = init_pool().await;
+    let mut config = synk_config();
+    config.aktiv_timeout = std::time::Duration::from_mins(30);
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
+
+    let mut aktiv_en_time = TestData::from_status(SynkStatus::Aktiv);
+    aktiv_en_time.status_endret = for_timer_siden(1);
+    let aktiv_ny = TestData::from_status(SynkStatus::Aktiv);
+    opprett_komplett(&pool, &aktiv_en_time).await;
+    opprett_komplett(&pool, &aktiv_ny).await;
+
+    let resultat = service.prosesser_feilede().await.unwrap();
+
+    assert_eq!(resultat.hengende_aktive, 1);
+    let en_time_row = finn_tiltak_synk_by_periode_id(&pool, &aktiv_en_time.periode_id).await;
+    let ny_row = finn_tiltak_synk_by_periode_id(&pool, &aktiv_ny.periode_id).await;
+    assert_eq!(en_time_row.status, SynkStatus::Venter);
+    assert_eq!(ny_row.status, SynkStatus::Aktiv);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopper_naar_kvoten_er_brukt() {
+    let pool = init_pool().await;
+    let mut config = synk_config();
+    config.batch_size = 10;
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
+
+    opprett_komplett_batch(&pool, 25, SynkStatus::Venter).await;
+
+    let mut batcher = Vec::new();
+
+    let slutt = service
+        .prosesser_ventende(
+            &Uuid::new_v4(),
+            15,
+            &mut TestBatchProcessor(|rader: Vec<_>| {
+                batcher.push(rader.len());
+                ControlFlow::Continue(())
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(slutt, BatchOutcome::KvoteBrukt);
+    assert_eq!(batcher, vec![10, 5]);
+    assert_eq!(
+        count_tiltak_synk_by_status(&pool, &SynkStatus::Venter).await,
+        10
+    );
+    assert_eq!(
+        count_tiltak_synk_by_status(&pool, &SynkStatus::Aktiv).await,
+        15
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kvoten_tar_eldste_sist_kjoert_foerst() {
+    let pool = init_pool().await;
+    let config = synk_config();
+    let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
+
+    let mut eldst = TestData::from_status(SynkStatus::Venter);
+    eldst.sist_kjoert = for_timer_siden(30);
+    let mut mellom = TestData::from_status(SynkStatus::Venter);
+    mellom.sist_kjoert = for_timer_siden(20);
+    let mut nyest = TestData::from_status(SynkStatus::Venter);
+    nyest.sist_kjoert = for_timer_siden(10);
+    for v in [&nyest, &eldst, &mellom] {
+        opprett_komplett(&pool, v).await;
+    }
+
+    let mut behandlet = Vec::new();
+    let slutt = service
+        .prosesser_ventende(
+            &Uuid::new_v4(),
+            2,
+            &mut TestBatchProcessor(|rader: Vec<BatchTiltakSynkRow>| {
+                behandlet.extend(rader.into_iter().map(|rad| rad.periode_id));
+                ControlFlow::Continue(())
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(slutt, BatchOutcome::KvoteBrukt);
+    behandlet.sort();
+    let mut forventet = vec![eldst.periode_id, mellom.periode_id];
+    forventet.sort();
+    assert_eq!(behandlet, forventet);
+    let nyest_row = finn_tiltak_synk_by_periode_id(&pool, &nyest.periode_id).await;
+    assert_eq!(nyest_row.status, SynkStatus::Venter);
+    assert_eq!(nyest_row.antall_feil, 0);
 }

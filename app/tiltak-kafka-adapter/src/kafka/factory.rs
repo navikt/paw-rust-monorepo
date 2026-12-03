@@ -42,7 +42,7 @@ fn producer_config(mut config: ClientConfig, publiser_timeout: Duration) -> Clie
         .set("queue.buffering.max.kbytes", "1024")
         .set("queue.buffering.max.messages", "1000")
         .set("linger.ms", "0")
-        .set("compression.type", "zstd");
+        .set("compression.type", "lz4");
     config
 }
 
@@ -66,5 +66,16 @@ mod tests {
         assert_eq!(config.get("acks"), Some("all"));
         assert_eq!(config.get("enable.idempotence"), Some("true"));
         assert_eq!(config.get("message.timeout.ms"), Some("10000"));
+        assert_eq!(config.get("compression.type"), Some("lz4"));
+    }
+
+    #[test]
+    fn librdkafka_godtar_producer_config() {
+        let mut client_config = ClientConfig::new();
+        client_config.set("bootstrap.servers", "localhost:9092");
+
+        let config = producer_config(client_config, Duration::from_secs(10));
+
+        assert!(config.create::<FutureProducer>().is_ok());
     }
 }
