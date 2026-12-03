@@ -307,7 +307,7 @@ pub fn status(
     };
     let navn = partisjon.map_or_else(|| topic.to_string(), |p| format!("{topic}::{p}"));
     html! {
-        style { (format!(".f{indeks}:has(~ .f{indeks}) {{ display: none; }}")) }
+        link rel="stylesheet" href=(format!("/static/app.css?status_indeks={indeks}"));
         div class=(format!("fremdrift f{indeks}")) {
             span class="topic" { (navn) }
             progress aria-label=(format!("Fremdrift for {navn}")) value=(verdi) max=(maks) {}
@@ -319,6 +319,10 @@ pub fn status(
 
 pub fn css() -> &'static str {
     CSS
+}
+
+pub fn status_css(indeks: usize) -> String {
+    format!(".f{indeks}:has(~ .f{indeks}) {{ display: none; }}")
 }
 
 #[cfg(test)]
@@ -365,9 +369,23 @@ mod tests {
         };
         let progress = status(70, "<topic>", Some(3), 0, event);
         assert!(progress.contains("&lt;topic&gt;::3"));
-        assert!(progress.contains(".f70:has(~ .f70)"));
+        assert!(progress.contains("href=\"/static/app.css?status_indeks=70\""));
+        assert!(!progress.contains("<style"));
         assert!(progress.contains("aria-label=\"Fremdrift for &lt;topic&gt;::3\""));
         assert!(progress.contains("Tidsfristen for Kafka-oppstart utløp"));
+    }
+
+    #[test]
+    fn status_css_skjuler_bare_eldre_rader_med_samme_statusindeks() {
+        assert_eq!(super::status_css(70), ".f70:has(~ .f70) { display: none; }");
+        assert_eq!(
+            super::status_css(usize::MAX),
+            format!(
+                ".f{}:has(~ .f{}) {{ display: none; }}",
+                usize::MAX,
+                usize::MAX
+            )
+        );
     }
 
     #[test]

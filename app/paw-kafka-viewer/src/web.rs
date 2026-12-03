@@ -4,7 +4,7 @@ use std::time::Instant;
 use axum::{
     Form, Router,
     body::Body,
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{Html, Response},
     routing::{get, post},
@@ -308,10 +308,17 @@ async fn js() -> impl axum::response::IntoResponse {
     )
 }
 
-async fn css() -> impl axum::response::IntoResponse {
+#[derive(Deserialize)]
+struct CssParam {
+    status_indeks: Option<usize>,
+}
+
+async fn css(Query(param): Query<CssParam>) -> impl axum::response::IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        vis::css(),
+        param
+            .status_indeks
+            .map_or_else(|| vis::css().to_owned(), vis::status_css),
     )
 }
 
@@ -364,6 +371,34 @@ fn hex(byte: u8) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn leverer_fremdriftsregler_som_eksternt_stylesheet() {
+        use axum::response::IntoResponse;
+
+        for (uri, forventet) in [
+            ("/static/app.css", vis::css().to_owned()),
+            ("/static/app.css?status_indeks=70", vis::status_css(70)),
+        ] {
+            let query = Query::<CssParam>::try_from_uri(&uri.parse().unwrap()).unwrap();
+            let response = css(query).await.into_response();
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "text/css; charset=utf-8"
+            );
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(body.as_ref(), forventet.as_bytes());
+        }
+
+        for verdi in ["-1", "abc", "70%7Dbody%7Bdisplay:none"] {
+            let uri = format!("/static/app.css?status_indeks={verdi}")
+                .parse()
+                .unwrap();
+            assert!(Query::<CssParam>::try_from_uri(&uri).is_err());
+        }
+    }
 
     #[test]
     fn avviser_ugyldig_input() {
