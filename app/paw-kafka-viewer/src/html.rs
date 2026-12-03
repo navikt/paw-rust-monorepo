@@ -135,7 +135,18 @@ pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
                             }
                         }
                     }
-                    label { "Partisjon " input name="partisjon" type="number" min="0" value=(p.partisjon) required; }
+                    label {
+                        "Partisjoner "
+                        select name="partisjon_modus" {
+                            option value="en" selected[p.partisjon_modus == "en"] { "Én partisjon" }
+                            option value="alle" selected[p.partisjon_modus == "alle"] { "Alle partisjoner" }
+                        }
+                    }
+                    label {
+                        "Partisjonsnummer "
+                        input name="partisjon" type="number" min="0" value=(p.partisjon);
+                        " Brukes bare ved søk i én partisjon."
+                    }
                     label { "Fra offset " input name="fra_offset" type="number" min="0" value=(p.fra_offset) required; }
                     label { "Maks treff per topic " input name="maks_treff" type="number" min="1" value=(p.maks_treff) required; }
                     fieldset.modus {
@@ -173,6 +184,7 @@ fn record_html(record: &RåRecord) -> Markup {
         details class="treff" {
             summary {
                 span class="topic" { (record.topic) }
+                " · partisjon " (record.partisjon)
                 " · " (record.tidspunkt.as_deref().unwrap_or("ukjent"))
                 " · offset " (record.offset)
                 " · " code { (utdrag(&record.verdi)) }
@@ -246,11 +258,21 @@ pub fn sortert_treff(mut records: Vec<RåRecord>) -> String {
     .into_string()
 }
 
-pub fn oppsummering(tid: std::time::Duration, skannet: u64, treff: u64) -> String {
+pub fn oppsummering(
+    tid: std::time::Duration,
+    skannet: u64,
+    treff: u64,
+    ufullstendig: bool,
+) -> String {
     let sekunder = format!("{:.1}", tid.as_secs_f64()).replace('.', ",");
     html! {
         p class="oppsummering" {
-            "Ferdig på " (sekunder) " s. Skannet " (skannet) " meldinger, " (treff) " treff."
+            @if ufullstendig {
+                "Søket er ufullstendig. "
+            } @else {
+                "Søket er ferdig. "
+            }
+            "Brukte " (sekunder) " s. Skannet " (skannet) " meldinger, " (treff) " treff."
         }
     }
     .into_string()
@@ -262,7 +284,13 @@ pub fn sideslutt() -> &'static str {
 
 /// Hver fremdrift er et nytt element i strømmen. CSS skjuler alle unntatt det
 /// siste per søk (`.f{indeks}`), så det ser ut som én oppdatert progressbar.
-pub fn status(indeks: usize, topic: &str, fra: i64, hendelse: Hendelse) -> String {
+pub fn status(
+    indeks: usize,
+    topic: &str,
+    partisjon: Option<i32>,
+    fra: i64,
+    hendelse: Hendelse,
+) -> String {
     let (verdi, maks, tekst) = match hendelse {
         Hendelse::Fremdrift { offset, high, .. } => (
             (offset - fra).max(0),
@@ -274,13 +302,15 @@ pub fn status(indeks: usize, topic: &str, fra: i64, hendelse: Hendelse) -> Strin
             1,
             format!("ferdig, skannet {skannet} meldinger, {treff} treff"),
         ),
-        Hendelse::Feil { .. } => (0, 1, "Kafka-lesingen feilet".to_string()),
+        Hendelse::Feil { årsak, .. } => (0, 1, årsak.melding().to_string()),
         Hendelse::Treff(_) => return String::new(),
     };
+    let navn = partisjon.map_or_else(|| topic.to_string(), |p| format!("{topic}::{p}"));
     html! {
+        style { (format!(".f{indeks}:has(~ .f{indeks}) {{ display: none; }}")) }
         div class=(format!("fremdrift f{indeks}")) {
-            span class="topic" { (topic) }
-            progress value=(verdi) max=(maks) {}
+            span class="topic" { (navn) }
+            progress aria-label=(format!("Fremdrift for {navn}")) value=(verdi) max=(maks) {}
             span { (tekst) }
         }
     }
@@ -288,19 +318,13 @@ pub fn status(indeks: usize, topic: &str, fra: i64, hendelse: Hendelse) -> Strin
 }
 
 pub fn css() -> &'static str {
-    static CSS_MED_FREMDRIFT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let mut css = CSS.to_string();
-        for i in 0..64 {
-            css.push_str(&format!(".f{i}:has(~ .f{i}) {{ display: none; }}\n"));
-        }
-        css
-    });
-    &CSS_MED_FREMDRIFT
+    CSS
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Tema, side, side_start, sideslutt, utdrag};
+    use super::{Tema, oppsummering, side, side_start, sideslutt, status, utdrag};
+    use crate::kafka_les::{Feilårsak, Hendelse};
     use crate::web::Søkeparam;
 
     #[test]
@@ -313,6 +337,43 @@ mod tests {
             format!("{start}{}", sideslutt()),
             side(&topics, &param, Tema::Auto)
         );
+    }
+
+    #[test]
+    fn bevarer_partisjonsvalg_og_escaper_status_for_mange_nokler() {
+        let topics = vec!["<topic>".to_string()];
+        let param = Søkeparam {
+            partisjon: "7".into(),
+            partisjon_modus: "alle".into(),
+            ..Søkeparam::default()
+        };
+        let rendered = side(&topics, &param, Tema::Auto);
+        assert!(rendered.contains("value=\"alle\" selected"));
+        assert!(rendered.contains("value=\"7\""));
+        assert!(rendered.contains("Brukes bare ved søk i én partisjon."));
+        assert!(
+            !rendered.contains("name=\"partisjon\" type=\"number\" min=\"0\" value=\"7\" required")
+        );
+        assert!(rendered.contains("&lt;topic&gt;"));
+
+        let event = Hendelse::Feil {
+            indeks: 0,
+            partisjon: Some(3),
+            status_indeks: 70,
+            skannet: 0,
+            årsak: Feilårsak::Oppstartsfrist,
+        };
+        let progress = status(70, "<topic>", Some(3), 0, event);
+        assert!(progress.contains("&lt;topic&gt;::3"));
+        assert!(progress.contains(".f70:has(~ .f70)"));
+        assert!(progress.contains("aria-label=\"Fremdrift for &lt;topic&gt;::3\""));
+        assert!(progress.contains("Tidsfristen for Kafka-oppstart utløp"));
+    }
+
+    #[test]
+    fn sluttstatus_viser_delvis_feil() {
+        assert!(oppsummering(std::time::Duration::ZERO, 4, 2, true).contains("ufullstendig"));
+        assert!(oppsummering(std::time::Duration::ZERO, 4, 2, false).contains("ferdig"));
     }
 
     #[test]

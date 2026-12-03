@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     ViewerState, html as vis,
-    kafka_les::{Filter, Hendelse, Søk, start_sok},
+    kafka_les::{Filter, Hendelse, Partisjonsvalg, Søk, start_sok, unike_topics},
 };
 
 pub fn routes(state: ViewerState) -> Router {
@@ -32,6 +32,7 @@ pub fn routes(state: ViewerState) -> Router {
 pub struct Søkeparam {
     pub topics: Vec<String>,
     pub partisjon: String,
+    pub partisjon_modus: String,
     pub fra_offset: String,
     pub maks_treff: String,
     pub modus: String,
@@ -44,6 +45,7 @@ impl Default for Søkeparam {
         Self {
             topics: Vec::new(),
             partisjon: "0".into(),
+            partisjon_modus: "en".into(),
             fra_offset: "0".into(),
             maks_treff: "100".into(),
             modus: "antall".into(),
@@ -60,6 +62,7 @@ impl Søkeparam {
             match nokkel.as_str() {
                 "topic" => param.topics.push(verdi),
                 "partisjon" => param.partisjon = verdi,
+                "partisjon_modus" => param.partisjon_modus = verdi,
                 "fra_offset" => param.fra_offset = verdi,
                 "maks_treff" => param.maks_treff = verdi,
                 "modus" => param.modus = verdi,
@@ -86,7 +89,7 @@ async fn skjema(
     headers: HeaderMap,
     body: String,
 ) -> Result<Html<String>, StatusCode> {
-    let param = Søkeparam::fra_skjema(&body)?;
+    let param = normaliser_partisjon(Søkeparam::fra_skjema(&body)?)?;
     Ok(Html(vis::side(
         &state.gyldige_topics,
         &param,
@@ -120,6 +123,43 @@ fn sjekk_tall(partisjon: i32, fra_offset: i64, maks_treff: usize) -> Result<(), 
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
+fn partisjonsvalg(param: &Søkeparam) -> Result<Partisjonsvalg, StatusCode> {
+    match param.partisjon_modus.as_str() {
+        "en" => {
+            if param.partisjon == "alle" {
+                return Ok(Partisjonsvalg::Alle);
+            }
+            let partisjon = tall(&param.partisjon)?;
+            (partisjon >= 0)
+                .then_some(Partisjonsvalg::En(partisjon))
+                .ok_or(StatusCode::BAD_REQUEST)
+        }
+        "alle" => Ok(Partisjonsvalg::Alle),
+        _ => Err(StatusCode::BAD_REQUEST),
+    }
+}
+
+fn normaliser_partisjon(mut param: Søkeparam) -> Result<Søkeparam, StatusCode> {
+    match partisjonsvalg(&param)? {
+        Partisjonsvalg::En(partisjon) => {
+            param.partisjon = partisjon.to_string();
+            param.partisjon_modus = "en".into();
+        }
+        Partisjonsvalg::Alle => {
+            param.partisjon = "0".into();
+            param.partisjon_modus = "alle".into();
+        }
+    }
+    Ok(param)
+}
+
+fn skannet_i_hendelse(hendelse: &Hendelse) -> u64 {
+    match hendelse {
+        Hendelse::Ferdig { skannet, .. } | Hendelse::Feil { skannet, .. } => *skannet,
+        Hendelse::Fremdrift { .. } | Hendelse::Treff(_) => 0,
+    }
+}
+
 fn bygg_regex(mønster: &str) -> Result<regex::Regex, StatusCode> {
     if mønster.is_empty() || mønster.len() > MAKS_REGEX_LENGDE {
         return Err(StatusCode::BAD_REQUEST);
@@ -140,11 +180,15 @@ async fn søk(
     headers: HeaderMap,
     body: String,
 ) -> Result<Response, StatusCode> {
-    let param = Søkeparam::fra_skjema(&body)?;
-    let partisjon: i32 = tall(&param.partisjon)?;
+    let param = normaliser_partisjon(Søkeparam::fra_skjema(&body)?)?;
+    let partisjon = partisjonsvalg(&param)?;
     let fra_offset: i64 = tall(&param.fra_offset)?;
     let maks_treff: usize = tall(&param.maks_treff)?;
-    sjekk_tall(partisjon, fra_offset, maks_treff)?;
+    sjekk_tall(
+        partisjon.as_partisjon().unwrap_or(0),
+        fra_offset,
+        maks_treff,
+    )?;
     if param.topics.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -160,6 +204,8 @@ async fn søk(
         "regex" => Filter::Regex(bygg_regex(&param.regex)?),
         _ => return Err(StatusCode::BAD_REQUEST),
     };
+    let mut param = param;
+    param.topics = unike_topics(param.topics);
     let prefix = vis::side_start(&state.gyldige_topics, &param, tema(&headers));
     let (tx, rx) = mpsc::channel(24);
     let start = Instant::now();
@@ -175,32 +221,64 @@ async fn søk(
     tokio::spawn(async move {
         let mut records = Vec::new();
         let mut totalt_skannet = 0;
-        while let Some(hendelse) = hendelser.recv().await {
-            let (indeks, hendelse) = match hendelse {
+        let mut ufullstendig = false;
+        loop {
+            let hendelse = tokio::select! {
+                _ = tx.closed() => return,
+                event = hendelser.recv() => event,
+            };
+            let Some(hendelse) = hendelse else {
+                break;
+            };
+            totalt_skannet += skannet_i_hendelse(&hendelse);
+            let (indeks, partisjon, status_indeks, hendelse) = match hendelse {
                 Hendelse::Treff(record) => {
                     records.push(record);
                     continue;
                 }
                 event @ Hendelse::Ferdig {
-                    indeks, skannet, ..
+                    indeks,
+                    partisjon,
+                    status_indeks,
+                    ..
+                } => (indeks, partisjon, status_indeks, event),
+                event @ Hendelse::Feil {
+                    indeks,
+                    partisjon,
+                    status_indeks,
+                    ..
                 } => {
-                    totalt_skannet += skannet;
-                    (indeks, event)
+                    ufullstendig = true;
+                    (indeks, partisjon, status_indeks, event)
                 }
-                event @ (Hendelse::Fremdrift { indeks, .. } | Hendelse::Feil { indeks }) => {
-                    (indeks, event)
-                }
+                event @ Hendelse::Fremdrift {
+                    indeks,
+                    partisjon,
+                    status_indeks,
+                    ..
+                } => (indeks, partisjon, status_indeks, event),
             };
             let navn = topics.get(indeks).map_or("", String::as_str);
             if tx
-                .send(vis::status(indeks, navn, fra_offset, hendelse))
+                .send(vis::status(
+                    status_indeks,
+                    navn,
+                    partisjon,
+                    fra_offset,
+                    hendelse,
+                ))
                 .await
                 .is_err()
             {
                 return;
             }
         }
-        let oppsummering = vis::oppsummering(start.elapsed(), totalt_skannet, records.len() as u64);
+        let oppsummering = vis::oppsummering(
+            start.elapsed(),
+            totalt_skannet,
+            records.len() as u64,
+            ufullstendig,
+        );
         let _ = tx.send(oppsummering + &vis::sortert_treff(records)).await;
     });
     Ok(stream_response(prefix, rx))
@@ -304,10 +382,61 @@ mod tests {
         assert_eq!(param.topics, ["paw one", "paw.two"]);
         assert_eq!(param.trace_id, "abc 123");
         assert_eq!(param.partisjon, "0");
+        assert_eq!(param.partisjon_modus, "en");
         assert_eq!(param.fra_offset, "0");
         assert_eq!(param.maks_treff, "100");
         assert_eq!(param.modus, "antall");
         assert_eq!(param.regex, "");
+    }
+
+    #[test]
+    fn leser_tall_alle_og_avviser_ugyldig_partisjon() {
+        for (value, expected) in [("0", Partisjonsvalg::En(0)), ("12", Partisjonsvalg::En(12))] {
+            let param = Søkeparam::fra_skjema(&format!("partisjon={value}")).unwrap();
+            assert_eq!(partisjonsvalg(&param).unwrap(), expected);
+        }
+        let all = Søkeparam::fra_skjema("partisjon_modus=alle&partisjon=0").unwrap();
+        assert_eq!(partisjonsvalg(&all).unwrap(), Partisjonsvalg::Alle);
+        let legacy_all = Søkeparam::fra_skjema("partisjon=alle").unwrap();
+        assert_eq!(partisjonsvalg(&legacy_all).unwrap(), Partisjonsvalg::Alle);
+        for invalid in ["-1", "abc", "2147483648"] {
+            let param = Søkeparam::fra_skjema(&format!("partisjon={invalid}")).unwrap();
+            assert_eq!(partisjonsvalg(&param), Err(StatusCode::BAD_REQUEST));
+        }
+    }
+
+    #[test]
+    fn normaliserer_alle_for_sok_og_avbryt_og_avviser_ukjent_modus() {
+        let legacy =
+            normaliser_partisjon(Søkeparam::fra_skjema("partisjon=alle").unwrap()).unwrap();
+        assert_eq!(legacy.partisjon_modus, "alle");
+        assert_eq!(legacy.partisjon, "0");
+
+        let empty_number =
+            normaliser_partisjon(Søkeparam::fra_skjema("partisjon_modus=alle&partisjon=").unwrap())
+                .unwrap();
+        assert_eq!(empty_number.partisjon_modus, "alle");
+        assert_eq!(empty_number.partisjon, "0");
+
+        for invalid in ["partisjon_modus=ukjent", "partisjon=ALLE"] {
+            let param = Søkeparam::fra_skjema(invalid).unwrap();
+            assert!(matches!(
+                normaliser_partisjon(param),
+                Err(StatusCode::BAD_REQUEST)
+            ));
+        }
+    }
+
+    #[test]
+    fn summerer_skannede_meldinger_fra_feilede_partisjoner() {
+        let event = Hendelse::Feil {
+            indeks: 0,
+            partisjon: Some(2),
+            status_indeks: 0,
+            skannet: 7,
+            årsak: crate::kafka_les::Feilårsak::Lesing,
+        };
+        assert_eq!(skannet_i_hendelse(&event), 7);
     }
 }
 

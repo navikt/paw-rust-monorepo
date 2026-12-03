@@ -5,8 +5,10 @@ use chrono::{DateTime, Utc};
 use rdkafka::{
     ClientConfig,
     consumer::{BaseConsumer, Consumer},
+    error::KafkaError,
     message::{BorrowedMessage, Headers, Message, Timestamp},
     topic_partition_list::{Offset, TopicPartitionList},
+    types::RDKafkaErrorCode,
 };
 use schema_registry_converter::async_impl::{avro::AvroDecoder, schema_registry::SrSettings};
 use tokio::{
@@ -27,10 +29,33 @@ pub enum Filter {
 
 pub struct Søk {
     pub topics: Vec<String>,
-    pub partisjon: i32,
+    pub partisjon: Partisjonsvalg,
     pub fra_offset: i64,
     pub maks_treff: usize,
     pub filter: Filter,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Partisjonsvalg {
+    En(i32),
+    Alle,
+}
+
+impl Partisjonsvalg {
+    pub fn as_partisjon(self) -> Option<i32> {
+        match self {
+            Self::En(partisjon) => Some(partisjon),
+            Self::Alle => None,
+        }
+    }
+}
+
+pub fn unike_topics(topics: Vec<String>) -> Vec<String> {
+    let mut sett = std::collections::HashSet::new();
+    topics
+        .into_iter()
+        .filter(|topic| sett.insert(topic.clone()))
+        .collect()
 }
 
 #[derive(Clone)]
@@ -54,17 +79,44 @@ pub enum Hendelse {
     Treff(RåRecord),
     Fremdrift {
         indeks: usize,
+        partisjon: Option<i32>,
+        status_indeks: usize,
         offset: i64,
         high: i64,
     },
     Ferdig {
         indeks: usize,
+        partisjon: Option<i32>,
+        status_indeks: usize,
         skannet: u64,
         treff: usize,
     },
     Feil {
         indeks: usize,
+        partisjon: Option<i32>,
+        status_indeks: usize,
+        skannet: u64,
+        årsak: Feilårsak,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feilårsak {
+    Oppstartsfrist,
+    Metadata,
+    Watermarks,
+    Lesing,
+}
+
+impl Feilårsak {
+    pub fn melding(self) -> &'static str {
+        match self {
+            Self::Oppstartsfrist => "Tidsfristen for Kafka-oppstart utløp",
+            Self::Metadata => "Kafka-metadata kunne ikke hentes",
+            Self::Watermarks => "Kafka-offset kunne ikke hentes",
+            Self::Lesing => "Kafka-lesingen feilet",
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -106,15 +158,24 @@ pub fn start_sok(
 ) -> mpsc::Receiver<Hendelse> {
     let (ut, mottaker) = mpsc::channel(24);
     tokio::spawn(async move {
-        let permit = match semaphore.acquire_owned().await {
-            Ok(permit) => permit,
-            Err(_) => {
-                for indeks in 0..sok.topics.len() {
-                    if ut.send(Hendelse::Feil { indeks }).await.is_err() {
-                        return;
+        let permit = tokio::select! {
+            _ = ut.closed() => return,
+            permit = semaphore.acquire_owned() => match permit {
+                Ok(permit) => permit,
+                Err(_) => {
+                    for indeks in 0..sok.topics.len() {
+                        if ut.send(Hendelse::Feil {
+                            indeks,
+                            partisjon: None,
+                            status_indeks: indeks,
+                            skannet: 0,
+                            årsak: Feilårsak::Lesing,
+                        }).await.is_err() {
+                            return;
+                        }
                     }
+                    return;
                 }
-                return;
             }
         };
         let handle = tokio::runtime::Handle::current();
@@ -128,10 +189,71 @@ pub fn start_sok(
     mottaker
 }
 
-#[derive(Clone)]
-struct TopicSøk {
+const OPPSTARTSFRIST: Duration = Duration::from_secs(10);
+const MAKS_KALLVENTING: Duration = Duration::from_millis(500);
+const RETRY_PAUSE: Duration = Duration::from_millis(25);
+
+enum Oppstartsfeil<E> {
+    Avbrutt,
+    Frist,
+    Feil(E),
+}
+
+fn kall_med_retry<T, E>(
+    deadline: std::time::Instant,
+    mut now: impl FnMut() -> std::time::Instant,
+    mut lukket: impl FnMut() -> bool,
+    mut tidsavbrudd: impl FnMut(&E) -> bool,
+    mut vent: impl FnMut(Duration),
+    mut kall: impl FnMut(Duration) -> Result<T, E>,
+) -> Result<T, Oppstartsfeil<E>> {
+    loop {
+        if lukket() {
+            return Err(Oppstartsfeil::Avbrutt);
+        }
+        let remaining = deadline.saturating_duration_since(now());
+        if remaining.is_zero() {
+            return Err(Oppstartsfeil::Frist);
+        }
+        match kall(remaining.min(MAKS_KALLVENTING)) {
+            Ok(value) => {
+                return if lukket() {
+                    Err(Oppstartsfeil::Avbrutt)
+                } else {
+                    Ok(value)
+                };
+            }
+            Err(error) if tidsavbrudd(&error) => {
+                let pause = deadline.saturating_duration_since(now()).min(RETRY_PAUSE);
+                if pause.is_zero() {
+                    return Err(Oppstartsfeil::Frist);
+                }
+                vent(pause);
+            }
+            Err(error) => return Err(Oppstartsfeil::Feil(error)),
+        }
+    }
+}
+
+fn transient_timeout(error: &KafkaError) -> bool {
+    matches!(
+        error,
+        KafkaError::MetadataFetch(
+            RDKafkaErrorCode::OperationTimedOut
+                | RDKafkaErrorCode::BrokerTransportFailure
+                | RDKafkaErrorCode::AllBrokersDown
+                | RDKafkaErrorCode::Resolve
+        )
+    )
+}
+
+#[derive(Clone, Debug)]
+struct PartisjonSøk {
+    topic_indeks: usize,
+    partisjon: i32,
+    status_indeks: usize,
     high: i64,
-    posisjon: Offset,
+    posisjon: i64,
     skannet: u64,
     treff: usize,
     ferdig: bool,
@@ -150,75 +272,161 @@ fn nådd_slutten(posisjon: Offset, high: i64) -> bool {
     matches!(posisjon, Offset::Offset(pos) if pos >= high)
 }
 
+fn innenfor_snapshot(offset: i64, high: i64) -> bool {
+    offset < high
+}
+
+fn start_offset(fra: i64, low: i64) -> i64 {
+    fra.max(low)
+}
+
+fn valgte_partisjoner(mut partitions: Vec<i32>, selection: Partisjonsvalg) -> Vec<i32> {
+    partitions.sort_unstable();
+    partitions.dedup();
+    partitions
+        .into_iter()
+        .filter(|partition| match selection {
+            Partisjonsvalg::En(selected) => selected == *partition,
+            Partisjonsvalg::Alle => true,
+        })
+        .collect()
+}
+
+fn topic_grense_nådd(treff: usize, maks_treff: usize) -> bool {
+    treff >= maks_treff
+}
+
+fn aktive_for_topic(states: &[PartisjonSøk], topic_index: usize) -> Vec<usize> {
+    states
+        .iter()
+        .enumerate()
+        .filter(|(_, state)| state.topic_indeks == topic_index && !state.ferdig)
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn partisjon_tom(start: i64, high: i64) -> bool {
+    start >= high
+}
+
 fn send(ut: &mpsc::Sender<Hendelse>, hendelse: Hendelse) -> bool {
     ut.blocking_send(hendelse).is_ok()
 }
 
-fn send_feil_for_aktive(sok: &Søk, ut: &mpsc::Sender<Hendelse>, tilstander: &mut [TopicSøk]) {
-    for (indeks, tilstand) in tilstander.iter_mut().enumerate() {
-        if tilstand.ferdig {
-            continue;
-        }
-        tilstand.ferdig = true;
-        let til_offset = match tilstand.posisjon {
-            Offset::Offset(posisjon) => tilstand.high.max(posisjon),
-            _ => tilstand.high,
-        };
-        logg_ferdig(sok, indeks, til_offset, tilstand.treff);
-        if !send(ut, Hendelse::Feil { indeks }) {
-            return;
-        }
-    }
-}
-
-fn logg_ferdig(sok: &Søk, indeks: usize, til_offset: i64, treff: usize) {
+fn logg_ferdig(sok: &Søk, state: &PartisjonSøk) {
     info!(
-        topic = %sok.topics[indeks],
-        partisjon = sok.partisjon,
+        topic = %sok.topics[state.topic_indeks],
+        partisjon = state.partisjon,
         fra_offset = sok.fra_offset,
-        til_offset,
+        til_offset = state.posisjon,
         modus = modus(&sok.filter),
-        antall_treff = treff,
+        antall_treff = state.treff,
         "Kafka-søk ferdig"
     );
+}
+
+fn send_feil(
+    ut: &mpsc::Sender<Hendelse>,
+    topic: usize,
+    partition: Option<i32>,
+    key: usize,
+    scanned: u64,
+    reason: Feilårsak,
+) -> bool {
+    send(
+        ut,
+        Hendelse::Feil {
+            indeks: topic,
+            partisjon: partition,
+            status_indeks: key,
+            skannet: scanned,
+            årsak: reason,
+        },
+    )
+}
+
+fn fullføringshendelse(state: &mut PartisjonSøk) -> Option<Hendelse> {
+    if state.ferdig {
+        return None;
+    }
+    state.ferdig = true;
+    Some(Hendelse::Ferdig {
+        indeks: state.topic_indeks,
+        partisjon: Some(state.partisjon),
+        status_indeks: state.status_indeks,
+        skannet: state.skannet,
+        treff: state.treff,
+    })
+}
+
+fn feiltilstandshendelse(state: &mut PartisjonSøk, årsak: Feilårsak) -> Option<Hendelse> {
+    if state.ferdig {
+        return None;
+    }
+    state.ferdig = true;
+    Some(Hendelse::Feil {
+        indeks: state.topic_indeks,
+        partisjon: Some(state.partisjon),
+        status_indeks: state.status_indeks,
+        skannet: state.skannet,
+        årsak,
+    })
+}
+
+fn globale_feilhendelser(sok: &Søk, states: &mut [PartisjonSøk]) -> Vec<Hendelse> {
+    if states.is_empty() {
+        return sok
+            .topics
+            .iter()
+            .enumerate()
+            .map(|(indeks, _)| Hendelse::Feil {
+                indeks,
+                partisjon: None,
+                status_indeks: indeks,
+                skannet: 0,
+                årsak: Feilårsak::Lesing,
+            })
+            .collect();
+    }
+    states
+        .iter_mut()
+        .filter_map(|state| feiltilstandshendelse(state, Feilårsak::Lesing))
+        .collect()
 }
 
 fn fullfør(
     sok: &Søk,
     consumer: &BaseConsumer,
-    tilstander: &mut [TopicSøk],
+    states: &mut [PartisjonSøk],
     ut: &mpsc::Sender<Hendelse>,
-    indeks: usize,
-    til_offset: i64,
+    index: usize,
 ) -> bool {
-    if indeks >= tilstander.len() || tilstander[indeks].ferdig {
+    if index >= states.len() || states[index].ferdig {
         return true;
     }
-    if tilstander[indeks].tildelt {
+    if states[index].tildelt {
         let mut tpl = TopicPartitionList::new();
-        tpl.add_partition(&sok.topics[indeks], sok.partisjon);
+        tpl.add_partition(
+            &sok.topics[states[index].topic_indeks],
+            states[index].partisjon,
+        );
         if consumer.pause(&tpl).is_err() {
-            warn!("Kafka-partisjon kunne ikke settes på pause");
+            warn!(topic = %sok.topics[states[index].topic_indeks], partisjon = states[index].partisjon, "Kafka-partisjon kunne ikke settes på pause");
         }
     }
-    let tilstand = &mut tilstander[indeks];
-    tilstand.ferdig = true;
-    logg_ferdig(sok, indeks, til_offset, tilstand.treff);
-    send(
-        ut,
-        Hendelse::Ferdig {
-            indeks,
-            skannet: tilstand.skannet,
-            treff: tilstand.treff,
-        },
-    )
+    let state = &mut states[index];
+    let Some(event) = fullføringshendelse(state) else {
+        return true;
+    };
+    logg_ferdig(sok, state);
+    send(ut, event)
 }
 
-fn posisjon_for(posisjoner: &TopicPartitionList, topic: &str, partisjon: i32) -> Offset {
+fn posisjon_for(posisjoner: &TopicPartitionList, topic: &str, partition: i32) -> Offset {
     posisjoner
         .elements()
         .iter()
-        .find(|element| element.topic() == topic && element.partition() == partisjon)
+        .find(|element| element.topic() == topic && element.partition() == partition)
         .map_or(Offset::Invalid, |element| element.offset())
 }
 
@@ -277,20 +485,26 @@ fn skann(
     ut: mpsc::Sender<Hendelse>,
     handle: tokio::runtime::Handle,
 ) {
-    let mut tilstander = vec![
-        TopicSøk {
-            high: sok.fra_offset,
-            posisjon: Offset::Invalid,
-            skannet: 0,
-            treff: 0,
-            ferdig: false,
-            tildelt: false,
-        };
-        sok.topics.len()
-    ];
-    if let Err(feil) = skann_indre(&sok, &kafka_config, &avro, &ut, &handle, &mut tilstander) {
-        warn!(error = %feil, "Kafka-konsument kunne ikke lese topic-partisjon");
-        send_feil_for_aktive(&sok, &ut, &mut tilstander);
+    let sok = Søk {
+        topics: unike_topics(sok.topics),
+        ..sok
+    };
+    let mut states = Vec::new();
+    if skann_indre(&sok, &kafka_config, &avro, &ut, &handle, &mut states).is_err() {
+        warn!("Kafka-skanningen stoppet med feil");
+        for event in globale_feilhendelser(&sok, &mut states) {
+            if let Hendelse::Feil {
+                indeks,
+                partisjon: Some(partisjon),
+                ..
+            } = &event
+            {
+                warn!(topic = %sok.topics[*indeks], partisjon, "Kafka-partisjon ble avsluttet med feil");
+            }
+            if !send(&ut, event) {
+                break;
+            }
+        }
     }
 }
 
@@ -300,7 +514,7 @@ fn skann_indre(
     avro: &AvroDecoder<'static>,
     ut: &mpsc::Sender<Hendelse>,
     handle: &Handle,
-    tilstander: &mut [TopicSøk],
+    states: &mut Vec<PartisjonSøk>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut client_config: ClientConfig = kafka_config.rdkafka_client_config()?;
     client_config
@@ -311,64 +525,222 @@ fn skann_indre(
         .set("enable.auto.commit", "false");
     let consumer: BaseConsumer = client_config.create()?;
     let mut assignments = TopicPartitionList::new();
-    for (indeks, topic) in sok.topics.iter().enumerate() {
-        let (low, high) =
-            match consumer.fetch_watermarks(topic, sok.partisjon, Duration::from_secs(10)) {
+    let mut hits_per_topic = vec![0; sok.topics.len()];
+    let mut next_status = 0;
+    let deadline = std::time::Instant::now() + OPPSTARTSFRIST;
+    for (topic_index, topic) in sok.topics.iter().enumerate() {
+        if ut.is_closed() {
+            return Ok(());
+        }
+        let metadata = match kall_med_retry(
+            deadline,
+            std::time::Instant::now,
+            || ut.is_closed(),
+            transient_timeout,
+            std::thread::sleep,
+            |timeout| consumer.fetch_metadata(Some(topic), timeout),
+        ) {
+            Ok(metadata) => metadata,
+            Err(Oppstartsfeil::Avbrutt) => return Ok(()),
+            Err(Oppstartsfeil::Frist) => {
+                warn!(topic, "Kafka-metadatafrist utløpt");
+                if !send_feil(
+                    ut,
+                    topic_index,
+                    None,
+                    next_status,
+                    0,
+                    Feilårsak::Oppstartsfrist,
+                ) {
+                    return Ok(());
+                }
+                next_status += 1;
+                continue;
+            }
+            Err(Oppstartsfeil::Feil(_)) => {
+                warn!(topic, "Kunne ikke hente Kafka-metadata");
+                if !send_feil(ut, topic_index, None, next_status, 0, Feilårsak::Metadata) {
+                    return Ok(());
+                }
+                next_status += 1;
+                continue;
+            }
+        };
+        let Some(topic_metadata) = metadata.topics().iter().find(|item| item.name() == topic)
+        else {
+            warn!(topic, "Kafka-metadata mangler valgt topic");
+            if !send_feil(ut, topic_index, None, next_status, 0, Feilårsak::Metadata) {
+                return Ok(());
+            }
+            next_status += 1;
+            continue;
+        };
+        if topic_metadata.error().is_some() || topic_metadata.partitions().is_empty() {
+            warn!(topic, "Kafka-metadata kunne ikke identifisere partisjoner");
+            if !send_feil(ut, topic_index, None, next_status, 0, Feilårsak::Metadata) {
+                return Ok(());
+            }
+            next_status += 1;
+            continue;
+        }
+        let partition_ids: Vec<i32> = topic_metadata
+            .partitions()
+            .iter()
+            .map(|partition| partition.id())
+            .collect();
+        let partition_ids = valgte_partisjoner(partition_ids, sok.partisjon);
+        if partition_ids.is_empty() {
+            let status = next_status;
+            next_status += 1;
+            if !send_feil(
+                ut,
+                topic_index,
+                sok.partisjon.as_partisjon(),
+                status,
+                0,
+                Feilårsak::Metadata,
+            ) {
+                return Ok(());
+            }
+            continue;
+        }
+        for partition in partition_ids {
+            if ut.is_closed() {
+                return Ok(());
+            }
+            let status_index = next_status;
+            next_status += 1;
+            let (low, high) = match kall_med_retry(
+                deadline,
+                std::time::Instant::now,
+                || ut.is_closed(),
+                transient_timeout,
+                std::thread::sleep,
+                |timeout| consumer.fetch_watermarks(topic, partition, timeout),
+            ) {
                 Ok(watermarks) => watermarks,
-                Err(feil) => {
-                    warn!(topic, error = %feil, "Kunne ikke hente watermarks for topic");
-                    tilstander[indeks].ferdig = true;
-                    logg_ferdig(sok, indeks, sok.fra_offset, 0);
-                    if !send(ut, Hendelse::Feil { indeks }) {
+                Err(Oppstartsfeil::Avbrutt) => return Ok(()),
+                Err(Oppstartsfeil::Frist) => {
+                    warn!(topic, partisjon = partition, "Kafka-watermarkfrist utløpt");
+                    if !send_feil(
+                        ut,
+                        topic_index,
+                        Some(partition),
+                        status_index,
+                        0,
+                        Feilårsak::Oppstartsfrist,
+                    ) {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                Err(Oppstartsfeil::Feil(_)) => {
+                    warn!(
+                        topic,
+                        partisjon = partition,
+                        "Kunne ikke hente Kafka-watermarks"
+                    );
+                    if !send_feil(
+                        ut,
+                        topic_index,
+                        Some(partition),
+                        status_index,
+                        0,
+                        Feilårsak::Watermarks,
+                    ) {
                         return Ok(());
                     }
                     continue;
                 }
             };
-        let start = sok.fra_offset.max(low);
-        tilstander[indeks].high = high;
-        if start < high && sok.maks_treff > 0 {
-            assignments.add_partition_offset(topic, sok.partisjon, Offset::Offset(start))?;
-            tilstander[indeks].tildelt = true;
-        } else if !fullfør(sok, &consumer, tilstander, ut, indeks, high) {
-            return Ok(());
+            let start = start_offset(sok.fra_offset, low);
+            let state = PartisjonSøk {
+                topic_indeks: topic_index,
+                partisjon: partition,
+                status_indeks: status_index,
+                high,
+                posisjon: start,
+                skannet: 0,
+                treff: 0,
+                ferdig: partisjon_tom(start, high),
+                tildelt: !partisjon_tom(start, high),
+            };
+            if state.tildelt {
+                assignments.add_partition_offset(topic, partition, Offset::Offset(start))?;
+            } else {
+                logg_ferdig(sok, &state);
+                if !send(
+                    ut,
+                    Hendelse::Ferdig {
+                        indeks: topic_index,
+                        partisjon: Some(partition),
+                        status_indeks: status_index,
+                        skannet: 0,
+                        treff: 0,
+                    },
+                ) {
+                    return Ok(());
+                }
+            }
+            states.push(state);
         }
     }
-    if !assignments.elements().is_empty() {
-        consumer.assign(&assignments)?;
-    }
+    consumer.assign(&assignments)?;
 
-    let mut siste_sjekk = std::time::Instant::now();
-    let mut siste_fremdrift = std::time::Instant::now();
-    while tilstander.iter().any(|tilstand| !tilstand.ferdig) {
+    let mut last_check = std::time::Instant::now();
+    let mut last_progress = std::time::Instant::now();
+    while states.iter().any(|state| !state.ferdig) {
+        if ut.is_closed() {
+            return Ok(());
+        }
         let resultat_poll = consumer.poll(Duration::from_millis(100));
         let ingen_melding = resultat_poll.is_none();
         match resultat_poll {
             Some(Ok(message)) => {
-                let indeks = sok.topics.iter().position(|topic| topic == message.topic());
-                if let Some(indeks) = indeks
-                    && !tilstander[indeks].ferdig
+                let state_index = states.iter().position(|state| {
+                    !state.ferdig
+                        && sok.topics[state.topic_indeks] == message.topic()
+                        && state.partisjon == message.partition()
+                });
+                if let Some(state_index) = state_index
+                    && innenfor_snapshot(message.offset(), states[state_index].high)
                 {
-                    tilstander[indeks].skannet += 1;
+                    let topic_index = states[state_index].topic_indeks;
+                    states[state_index].skannet += 1;
+                    states[state_index].posisjon = message.offset().saturating_add(1);
                     if let Some(record) = behandle_melding(&message, sok, avro, handle) {
-                        tilstander[indeks].treff += 1;
+                        hits_per_topic[topic_index] += 1;
+                        states[state_index].treff += 1;
                         if !send(ut, Hendelse::Treff(record)) {
                             return Ok(());
                         }
-                        let til_offset = message.offset().saturating_add(1);
-                        if tilstander[indeks].treff >= sok.maks_treff
-                            && !fullfør(sok, &consumer, tilstander, ut, indeks, til_offset)
-                        {
-                            return Ok(());
+                        if topic_grense_nådd(hits_per_topic[topic_index], sok.maks_treff) {
+                            let to_finish = aktive_for_topic(states, topic_index);
+                            let mut to_pause = TopicPartitionList::new();
+                            for index in &to_finish {
+                                to_pause.add_partition(
+                                    &sok.topics[topic_index],
+                                    states[*index].partisjon,
+                                );
+                            }
+                            if !to_pause.elements().is_empty() && consumer.pause(&to_pause).is_err()
+                            {
+                                warn!(topic = %sok.topics[topic_index], "Kafka-partisjoner kunne ikke settes på pause");
+                            }
+                            for index in to_finish {
+                                states[index].tildelt = false;
+                                if !fullfør(sok, &consumer, states, ut, index) {
+                                    return Ok(());
+                                }
+                            }
                         }
                     }
-                    if !tilstander[indeks].ferdig
-                        && message.offset().saturating_add(1) >= tilstander[indeks].high
+                    let high = states[state_index].high;
+                    if !states[state_index].ferdig
+                        && message.offset().saturating_add(1) >= high
+                        && !fullfør(sok, &consumer, states, ut, state_index)
                     {
-                        let high = tilstander[indeks].high;
-                        if !fullfør(sok, &consumer, tilstander, ut, indeks, high) {
-                            return Ok(());
-                        }
+                        return Ok(());
                     }
                 }
             }
@@ -376,48 +748,48 @@ fn skann_indre(
             None => {}
         }
 
-        if ingen_melding || siste_sjekk.elapsed() >= Duration::from_millis(100) {
+        if ingen_melding || last_check.elapsed() >= Duration::from_millis(100) {
             let posisjoner = consumer.position()?;
-            siste_sjekk = std::time::Instant::now();
-            for (indeks, topic) in sok.topics.iter().enumerate() {
-                if tilstander[indeks].ferdig {
+            last_check = std::time::Instant::now();
+            for index in 0..states.len() {
+                if states[index].ferdig {
                     continue;
                 }
-                let posisjon = posisjon_for(&posisjoner, topic, sok.partisjon);
-                if let Offset::Offset(_) = posisjon {
-                    tilstander[indeks].posisjon = posisjon;
+                let state = &states[index];
+                let posisjon = posisjon_for(
+                    &posisjoner,
+                    &sok.topics[state.topic_indeks],
+                    state.partisjon,
+                );
+                if let Offset::Offset(offset) = posisjon {
+                    states[index].posisjon = offset;
                 }
-                if nådd_slutten(posisjon, tilstander[indeks].high) {
-                    let til_offset = match posisjon {
-                        Offset::Offset(offset) => offset,
-                        _ => tilstander[indeks].high,
-                    };
-                    if !fullfør(sok, &consumer, tilstander, ut, indeks, til_offset) {
-                        return Ok(());
-                    }
+                if nådd_slutten(posisjon, states[index].high)
+                    && !fullfør(sok, &consumer, states, ut, index)
+                {
+                    return Ok(());
                 }
             }
-            if siste_fremdrift.elapsed() >= Duration::from_secs(2) {
-                for (indeks, tilstand) in tilstander.iter().enumerate() {
-                    if tilstand.ferdig {
+            if last_progress.elapsed() >= Duration::from_secs(2) {
+                for state in states.iter() {
+                    if state.ferdig {
                         continue;
                     }
-                    let offset = match tilstand.posisjon {
-                        Offset::Offset(offset) => offset,
-                        _ => sok.fra_offset,
-                    };
+                    let offset = state.posisjon;
                     if !send(
                         ut,
                         Hendelse::Fremdrift {
-                            indeks,
+                            indeks: state.topic_indeks,
+                            partisjon: Some(state.partisjon),
+                            status_indeks: state.status_indeks,
                             offset,
-                            high: tilstand.high,
+                            high: state.high,
                         },
                     ) {
                         return Ok(());
                     }
                 }
-                siste_fremdrift = std::time::Instant::now();
+                last_progress = std::time::Instant::now();
             }
         }
     }
@@ -495,6 +867,20 @@ fn traceparent_har_trace_id(verdi: Option<&[u8]>, trace_id: &str) -> bool {
 mod tester {
     use super::*;
 
+    fn state(topic: usize, partition: i32, status: usize, hits: usize) -> PartisjonSøk {
+        PartisjonSøk {
+            topic_indeks: topic,
+            partisjon: partition,
+            status_indeks: status,
+            high: 10,
+            posisjon: 4 + partition as i64,
+            skannet: hits as u64 + 2,
+            treff: hits,
+            ferdig: false,
+            tildelt: true,
+        }
+    }
+
     #[test]
     fn finner_trace_id_i_traceparent() {
         let traceparent = b"00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
@@ -513,6 +899,174 @@ mod tester {
         assert!(nådd_slutten(Offset::Offset(10), 10));
         assert!(!nådd_slutten(Offset::Offset(9), 10));
         assert!(!nådd_slutten(Offset::Invalid, 10));
+    }
+
+    #[test]
+    fn velger_partisjoner_per_topic_og_fjerner_duplikater() {
+        assert_eq!(
+            valgte_partisjoner(vec![2, 0, 2, 1], Partisjonsvalg::Alle),
+            [0, 1, 2]
+        );
+        assert_eq!(
+            valgte_partisjoner(vec![2, 0, 2, 1], Partisjonsvalg::En(2)),
+            [2]
+        );
+        assert_eq!(
+            unike_topics(vec!["a".into(), "b".into(), "a".into()]),
+            ["a", "b"]
+        );
+    }
+
+    #[test]
+    fn beregner_offset_og_snapshot_for_hver_partisjon() {
+        assert_eq!(start_offset(4, 8), 8);
+        assert_eq!(start_offset(10, 8), 10);
+        assert!(innenfor_snapshot(19, 20));
+        assert!(!innenfor_snapshot(20, 20));
+        assert!(partisjon_tom(20, 20));
+        assert!(partisjon_tom(21, 20));
+        assert!(!partisjon_tom(19, 20));
+    }
+
+    #[test]
+    fn treffgrense_fullfor_bare_topicets_partisjoner() {
+        let mut states = vec![state(0, 0, 0, 1), state(0, 1, 1, 1), state(1, 0, 2, 0)];
+        let events: Vec<_> = aktive_for_topic(&states, 0)
+            .into_iter()
+            .filter_map(|index| fullføringshendelse(&mut states[index]))
+            .collect();
+        let hits: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                Hendelse::Ferdig { treff, .. } => Some(*treff),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hits, [1, 1]);
+        assert_eq!(hits.iter().sum::<usize>(), 2);
+        assert!(topic_grense_nådd(hits.iter().sum(), 2));
+        assert!(aktive_for_topic(&states, 0).is_empty());
+        assert_eq!(aktive_for_topic(&states, 1), [2]);
+        assert!(fullføringshendelse(&mut states[0]).is_none());
+    }
+
+    #[test]
+    fn feil_pa_en_partisjon_beholder_de_andre_aktive() {
+        let mut states = vec![state(0, 0, 0, 1), state(0, 1, 1, 0)];
+        let event = feiltilstandshendelse(&mut states[0], Feilårsak::Lesing).unwrap();
+        assert!(matches!(event, Hendelse::Feil { skannet: 3, .. }));
+        assert_eq!(aktive_for_topic(&states, 0), [1]);
+    }
+
+    #[test]
+    fn global_bootstrapfeil_merkes_for_hvert_topic_uten_partisjoner() {
+        let sok = Søk {
+            topics: vec!["a".into(), "b".into()],
+            partisjon: Partisjonsvalg::En(0),
+            fra_offset: 0,
+            maks_treff: 10,
+            filter: Filter::Alle,
+        };
+        let events = globale_feilhendelser(&sok, &mut []);
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|event| matches!(
+            event,
+            Hendelse::Feil {
+                partisjon: None,
+                skannet: 0,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn bootstrap_retryer_timeout_og_stopper_pa_frist_eller_lukket_mottaker() {
+        use std::cell::Cell;
+
+        #[derive(Debug, PartialEq, Eq)]
+        enum FakeError {
+            Timeout,
+        }
+
+        let start = std::time::Instant::now();
+        let now = Cell::new(start);
+        let calls = Cell::new(0);
+        let result = kall_med_retry(
+            start + Duration::from_secs(2),
+            || now.get(),
+            || false,
+            |error| *error == FakeError::Timeout,
+            |duration| now.set(now.get() + duration),
+            |_| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 1 {
+                    Err(FakeError::Timeout)
+                } else {
+                    Ok("ready")
+                }
+            },
+        );
+        assert!(matches!(result, Ok("ready")));
+        assert_eq!(calls.get(), 2);
+
+        let now = Cell::new(start);
+        let calls = Cell::new(0);
+        let result = kall_med_retry(
+            start + Duration::from_millis(10),
+            || now.get(),
+            || false,
+            |error| *error == FakeError::Timeout,
+            |_| now.set(start + Duration::from_millis(10)),
+            |_| {
+                calls.set(calls.get() + 1);
+                Err::<(), _>(FakeError::Timeout)
+            },
+        );
+        assert!(matches!(result, Err(Oppstartsfeil::Frist)));
+        assert_eq!(calls.get(), 1);
+
+        let closed = Cell::new(false);
+        let calls = Cell::new(0);
+        let result = kall_med_retry(
+            start + Duration::from_secs(1),
+            || start,
+            || closed.get(),
+            |error| *error == FakeError::Timeout,
+            |_| {},
+            |_| {
+                calls.set(calls.get() + 1);
+                closed.set(true);
+                Err::<(), _>(FakeError::Timeout)
+            },
+        );
+        assert!(matches!(result, Err(Oppstartsfeil::Avbrutt)));
+        assert_eq!(calls.get(), 1);
+
+        assert!(!transient_timeout(&KafkaError::MetadataFetch(
+            RDKafkaErrorCode::Authentication
+        )));
+        assert!(!transient_timeout(&KafkaError::MetadataFetch(
+            RDKafkaErrorCode::UnknownTopic
+        )));
+        assert!(transient_timeout(&KafkaError::MetadataFetch(
+            RDKafkaErrorCode::OperationTimedOut
+        )));
+    }
+
+    #[test]
+    fn lukket_mottaker_avviser_hendelse() {
+        let (sender, receiver) = mpsc::channel(1);
+        drop(receiver);
+        assert!(!send(
+            &sender,
+            Hendelse::Feil {
+                indeks: 0,
+                partisjon: Some(1),
+                status_indeks: 0,
+                skannet: 0,
+                årsak: Feilårsak::Lesing,
+            }
+        ));
     }
 
     #[test]
