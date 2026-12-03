@@ -88,4 +88,12 @@ impl Deltakelse {
             Deltakelse::TeamTiltakAvtale(d) => d.oppdatert_tidspunkt,
         }
     }
+
+    pub fn opphav(&self) -> TiltakshistorikkOpphav {
+        match self {
+            Deltakelse::ArenaDeltakelse(d) => d.opphav.clone(),
+            Deltakelse::TeamKometDeltakelse(d) => d.opphav.clone(),
+            Deltakelse::TeamTiltakAvtale(d) => d.opphav.clone(),
+        }
+    }
 }

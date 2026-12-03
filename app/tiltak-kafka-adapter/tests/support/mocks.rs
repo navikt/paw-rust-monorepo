@@ -1,5 +1,5 @@
 use crate::support::test_data::TestData;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use mockito::{Matcher, Mock, Server, ServerGuard};
 use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
 use mulighetsrommet::vo::{
@@ -8,7 +8,7 @@ use mulighetsrommet::vo::{
 };
 use paw_kafka_key_gen_api_mock::{
     KafkaKeyGenMockExchange, KafkaKeyGenMockGuard, KafkaKeyGenMockResponse,
-    create_ideniteter_mock_response, init_kafka_key_gen_api_mocks,
+    create_ideniteter_mock_response, create_kafka_key_mock_response, init_kafka_key_gen_api_mocks,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -40,50 +40,22 @@ pub struct ErrorResponse {
     pub error: String,
 }
 
-pub fn create_kafka_key_gen_error_response(request: &ErrorRequest) -> KafkaKeyGenMockExchange {
-    KafkaKeyGenMockExchange {
-        ident: request.ident.to_string(),
-        status: request.status,
-        response: KafkaKeyGenMockResponse::Identiteter {
-            payload: serde_json::to_value(ErrorResponse {
-                error: "BOOM!".to_string(),
-            })
-            .expect("Failed to serialize mock response"),
-        },
-    }
-}
-
-pub fn create_mulighetsrommet_error_response(
-    request: &ErrorRequest,
-) -> MulighetsrommetMockExchange {
-    MulighetsrommetMockExchange {
-        ident: request.ident.to_string(),
-        status: request.status,
-        response: MulighetsrommetMockResponse::Tiltakshistorikk {
-            payload: serde_json::to_value(ErrorResponse {
-                error: "BOOM!".to_string(),
-            })
-            .expect("Failed to serialize mock response"),
-        },
-    }
-}
-
 pub async fn create_mocks_from_test_data(test_data: &Vec<TestData>) -> Mocks {
-    let kafka_key_gen_exchanges: Vec<KafkaKeyGenMockExchange> = test_data
-        .iter()
-        .map(|f| create_kafka_key_gen_ok_response(f.identitetsnummer.clone()))
-        .collect();
-    let mulighetsrommet_exchanges: Vec<MulighetsrommetMockExchange> = test_data
-        .iter()
-        .map(|f| create_mulighetsrommet_ok_response(f.identitetsnummer.clone()))
-        .collect();
-
+    let mut kafka_key_gen_exchanges: Vec<KafkaKeyGenMockExchange> = Vec::new();
+    let mut mulighetsrommet_exchanges: Vec<MulighetsrommetMockExchange> = Vec::new();
+    for i in test_data {
+        kafka_key_gen_exchanges.push(create_kafka_keys_ok_response(i.identitetsnummer.clone()));
+        kafka_key_gen_exchanges.push(create_identiteter_ok_response(i.identitetsnummer.clone()));
+        mulighetsrommet_exchanges.push(create_mulighetsrommet_ok_response(
+            i.identitetsnummer.clone(),
+        ));
+    }
     create_mocks(kafka_key_gen_exchanges, mulighetsrommet_exchanges).await
 }
 
 pub async fn create_mocks_med_historikk(
     test_data: &TestData,
-    deltakelser: &[(&str, &str)],
+    deltakelser: &[(Uuid, DateTime<Utc>)],
 ) -> Mocks {
     let ident = test_data.identitetsnummer.clone();
     let historikk = deltakelser
@@ -91,32 +63,33 @@ pub async fn create_mocks_med_historikk(
         .map(|(id, oppdatert)| {
             let mut deltakelse = create_team_tiltak_avtale(ident.clone());
             if let Deltakelse::TeamTiltakAvtale(avtale) = &mut deltakelse {
-                avtale.id = id.to_string();
-                avtale.oppdatert_tidspunkt = oppdatert.to_string();
+                avtale.id = id.clone();
+                avtale.oppdatert_tidspunkt = oppdatert.clone();
             }
             deltakelse
         })
         .collect();
-    let mulighetsrommet = MulighetsrommetMockExchange {
+
+    let kafka_key_gen_exchanges = vec![
+        create_kafka_keys_ok_response(ident.clone()),
+        create_identiteter_ok_response(ident.clone()),
+    ];
+    let mulighetsrommet_exchanges = vec![MulighetsrommetMockExchange {
         ident: ident.clone(),
         status: 200,
         response: MulighetsrommetMockResponse::Tiltakshistorikk {
             payload: serde_json::to_value(TiltakshistorikkV1Response { historikk })
                 .expect("Failed to serialize mock response"),
         },
-    };
+    }];
 
-    create_mocks(
-        vec![create_kafka_key_gen_ok_response(ident)],
-        vec![mulighetsrommet],
-    )
-    .await
+    create_mocks(kafka_key_gen_exchanges, mulighetsrommet_exchanges).await
 }
 
 pub async fn create_mocks_from_http_status(requests: Vec<ErrorRequest>) -> Mocks {
     let kafka_key_gen_exchanges: Vec<KafkaKeyGenMockExchange> = requests
         .iter()
-        .map(create_kafka_key_gen_error_response)
+        .map(create_identiteter_error_response)
         .collect();
     let mulighetsrommet_exchanges: Vec<MulighetsrommetMockExchange> = requests
         .iter()
@@ -195,8 +168,7 @@ async fn post_historikk_api_mock<T: Sized + Serialize>(
         .create_async()
         .await
 }
-
-pub fn create_kafka_key_gen_ok_response(ident: String) -> KafkaKeyGenMockExchange {
+fn create_identiteter_ok_response(ident: String) -> KafkaKeyGenMockExchange {
     let arbeidssoeker_id = 12345i64;
     let aktor_id = "101701234500";
     let identer = vec![ident.as_str()];
@@ -215,7 +187,20 @@ pub fn create_kafka_key_gen_ok_response(ident: String) -> KafkaKeyGenMockExchang
     }
 }
 
-pub fn create_mulighetsrommet_ok_response(identitetsnummer: String) -> MulighetsrommetMockExchange {
+fn create_kafka_keys_ok_response(ident: String) -> KafkaKeyGenMockExchange {
+    let arbeidssoeker_id = 12345i64;
+
+    KafkaKeyGenMockExchange {
+        ident: ident.to_string(),
+        status: 200,
+        response: KafkaKeyGenMockResponse::KafkaKeys {
+            payload: serde_json::to_value(create_kafka_key_mock_response(arbeidssoeker_id))
+                .expect("Failed to serialize mock response"),
+        },
+    }
+}
+
+fn create_mulighetsrommet_ok_response(identitetsnummer: String) -> MulighetsrommetMockExchange {
     MulighetsrommetMockExchange {
         ident: identitetsnummer.clone(),
         status: 200,
@@ -254,4 +239,30 @@ fn create_team_tiltak_avtale(identitetsnummer: String) -> Deltakelse {
         },
         opphav: TiltakshistorikkOpphav::TeamTiltak,
     })
+}
+
+fn create_identiteter_error_response(request: &ErrorRequest) -> KafkaKeyGenMockExchange {
+    KafkaKeyGenMockExchange {
+        ident: request.ident.to_string(),
+        status: request.status,
+        response: KafkaKeyGenMockResponse::Identiteter {
+            payload: serde_json::to_value(ErrorResponse {
+                error: "BOOM!".to_string(),
+            })
+            .expect("Failed to serialize mock response"),
+        },
+    }
+}
+
+fn create_mulighetsrommet_error_response(request: &ErrorRequest) -> MulighetsrommetMockExchange {
+    MulighetsrommetMockExchange {
+        ident: request.ident.to_string(),
+        status: request.status,
+        response: MulighetsrommetMockResponse::Tiltakshistorikk {
+            payload: serde_json::to_value(ErrorResponse {
+                error: "BOOM!".to_string(),
+            })
+            .expect("Failed to serialize mock response"),
+        },
+    }
 }

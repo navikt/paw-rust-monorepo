@@ -120,6 +120,9 @@ pub async fn init_kafka_key_gen_api_mocks(
         match &exchange.response {
             KafkaKeyGenMockResponse::KafkaKeys { payload } => {
                 mocks.push(
+                    hent_api_mock(mockito_server, &exchange.ident, exchange.status, &payload).await,
+                );
+                mocks.push(
                     hent_eller_opprett_api_mock(
                         mockito_server,
                         &exchange.ident,
@@ -144,6 +147,24 @@ pub async fn init_kafka_key_gen_api_mocks(
     }
 
     Ok(KafkaKeyGenMockGuard { mocks })
+}
+
+async fn hent_api_mock(
+    mockito_server: &mut ServerGuard,
+    ident: &String,
+    status: usize,
+    payload: &Value,
+) -> Mock {
+    mockito_server
+        .mock("POST", "/api/v2/hent")
+        .match_body(Matcher::PartialJson(json!({
+            "ident": ident
+        })))
+        .with_status(status)
+        .with_header("content-type", "application/json")
+        .with_body(serde_json::to_string(&payload).expect("Failed to serialize mock response"))
+        .create_async()
+        .await
 }
 
 async fn hent_eller_opprett_api_mock(

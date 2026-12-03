@@ -78,7 +78,10 @@ mod tests {
         let json: serde_json::Value = serde_json::from_slice(&hendelse.payload().unwrap()).unwrap();
 
         assert_eq!(json["historikk"][0]["type"], "TeamTiltakAvtale");
-        assert_eq!(json["historikk"][0]["id"], "65933068-c91a-4b2c-a143-042715bdb1bb");
+        assert_eq!(
+            json["historikk"][0]["id"],
+            "65933068-c91a-4b2c-a143-042715bdb1bb"
+        );
     }
 
     #[test]

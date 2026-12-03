@@ -9,6 +9,8 @@ use crate::support::test_data::{
     TestData, count_tiltak_deltakelse, count_tiltak_synk_by_status, finn_tiltak_synk_by_periode_id,
     init_pool, opprett_komplett, sett_ferdige_til_venter,
 };
+use crate::support::timestamp;
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use std::sync::Arc;
 use tiltak_kafka_adapter::config::SynkConfig;
@@ -178,7 +180,7 @@ const ARBEIDSSOEKER_ID: i64 = 12345;
 async fn kjoer(
     pool: &PgPool,
     test_data: &TestData,
-    deltakelser: &[(&str, &str)],
+    deltakelser: &[(Uuid, DateTime<Utc>)],
     sender: Arc<TestProducer>,
 ) -> BatchResult {
     let mocks = create_mocks_med_historikk(test_data, deltakelser).await;
@@ -200,7 +202,16 @@ async fn foerste_synk_publiserer_og_lagrer_kontrollrader() {
     opprett_komplett(&pool, &v).await;
     let sender = TestProducer::new(None);
 
-    let kjoering = kjoer(&pool, &v, &[("a", T1), ("b", T1)], sender.clone()).await;
+    let id_1 = Uuid::new_v4();
+    let id_2 = Uuid::new_v4();
+    let oppdatert_1 = timestamp(T1);
+    let kjoering = kjoer(
+        &pool,
+        &v,
+        &[(id_1, oppdatert_1), (id_2, oppdatert_1)],
+        sender.clone(),
+    )
+    .await;
 
     assert_eq!(kjoering.synkronisert, 1);
     assert_eq!(sender.sendt(), vec![verdi(2)]);
@@ -227,9 +238,11 @@ async fn andre_synk_uten_endring_publiserer_ikke() {
     opprett_komplett(&pool, &v).await;
     let sender = TestProducer::new(None);
 
-    kjoer(&pool, &v, &[("a", T1)], sender.clone()).await;
+    let id_1 = Uuid::new_v4();
+    let oppdatert_1 = timestamp(T1);
+    kjoer(&pool, &v, &[(id_1, oppdatert_1)], sender.clone()).await;
     assert_eq!(sett_ferdige_til_venter(&pool).await, 1);
-    let kjoering = kjoer(&pool, &v, &[("a", T1)], sender.clone()).await;
+    let kjoering = kjoer(&pool, &v, &[(id_1, oppdatert_1)], sender.clone()).await;
 
     assert_eq!(kjoering.synkronisert, 1);
     assert_eq!(sender.sendt(), vec![verdi(1)]);
@@ -242,9 +255,12 @@ async fn endret_tidspunkt_publiserer_paa_nytt() {
     opprett_komplett(&pool, &v).await;
     let sender = TestProducer::new(None);
 
-    kjoer(&pool, &v, &[("a", T1)], sender.clone()).await;
+    let id_1 = Uuid::new_v4();
+    let oppdatert_1 = timestamp(T1);
+    let oppdatert_2 = timestamp(T2);
+    kjoer(&pool, &v, &[(id_1, oppdatert_1)], sender.clone()).await;
     sett_ferdige_til_venter(&pool).await;
-    kjoer(&pool, &v, &[("a", T2)], sender.clone()).await;
+    kjoer(&pool, &v, &[(id_1, oppdatert_2)], sender.clone()).await;
 
     assert_eq!(sender.sendt(), vec![verdi(1), verdi(1)]);
     assert_eq!(count_tiltak_deltakelse(&pool).await, 1);
@@ -258,7 +274,9 @@ async fn alt_borte_gir_tombstone_og_sletter_kontrollrader() {
     opprett_komplett(&pool, &v).await;
     let sender = TestProducer::new(None);
 
-    kjoer(&pool, &v, &[("a", T1)], sender.clone()).await;
+    let id_1 = Uuid::new_v4();
+    let oppdatert_1 = timestamp(T1);
+    kjoer(&pool, &v, &[(id_1, oppdatert_1)], sender.clone()).await;
     sett_ferdige_til_venter(&pool).await;
     let kjoering = kjoer(&pool, &v, &[], sender.clone()).await;
 
@@ -282,7 +300,9 @@ async fn sendefeil_gir_feilet_uten_kontrollrader() {
     let v = TestData::from_identitetsnummer("01017012345");
     opprett_komplett(&pool, &v).await;
 
-    let kjoering = kjoer(&pool, &v, &[("a", T1)], TestProducer::feilende()).await;
+    let id_1 = Uuid::new_v4();
+    let oppdatert_1 = timestamp(T1);
+    let kjoering = kjoer(&pool, &v, &[(id_1, oppdatert_1)], TestProducer::feilende()).await;
 
     assert_eq!(kjoering.feilet, 1);
     let row = finn_tiltak_synk_by_periode_id(&pool, &v.periode_id).await;

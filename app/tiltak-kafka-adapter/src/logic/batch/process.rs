@@ -1,7 +1,8 @@
 use crate::config::AppConfig;
 use crate::kafka::producer::{HendelseProducer, Melding};
-use crate::logic::batch::endring::{er_endret, kontrollrader};
+use crate::logic::batch::endring::skal_endres;
 use crate::logic::metrics::tiltak_synk as metrics;
+use crate::model::dao::tiltak_deltakelse::TiltakDeltakelseRow;
 use crate::model::dao::tiltak_synk::BatchTiltakSynkRow;
 use crate::model::dao::{tiltak_deltakelse, tiltak_synk};
 use crate::model::error::SynkFeil;
@@ -140,8 +141,15 @@ impl<S: HendelseProducer + Send + Sync> TiltakshistorikkBatchProcessor<S> {
         }
     }
 
+    #[tracing::instrument(skip_all)]
     async fn synk_arbeidssoeker(&self, row: &BatchTiltakSynkRow) -> Result<(), SynkFeil> {
-        // TODO 🔴: én tx, lås arbeidssoekere FOR UPDATE først, update_resultat(FERDIG) før send, tombstone ved tom historikk
+        // TODO 🔴: én tx (fjern de skyggede `let mut tx` i grenene):
+        //  1. arbeidssoeker::select_for_update. None → perioden er avsluttet, send ingenting.
+        //  2. tiltak_deltakelse::select_by_periode_id + er_endret. Uendret → FERDIG.
+        //  3. tiltak_synk::update_resultat(FERDIG) med synk_id-vakt. 0 rader → rollback, send ingenting.
+        //  4. erstatt / delete_by_periode_id.
+        //  5. send verdi eller tombstone, vent på leveranse.
+        //  6. commit. Feil → rollback; process_row setter FEILET i egen tx og ikke FERDIG på nytt.
         let identiteter_response = self
             .key_gen_client
             .finn_identiteter(row.identitetsnummer.clone())
@@ -172,10 +180,27 @@ impl<S: HendelseProducer + Send + Sync> TiltakshistorikkBatchProcessor<S> {
             .await
             .map_err(SynkFeil::Database)?;
 
-        if er_endret(rows.as_slice(), tiltak_response.historikk.as_slice()) {
+        if rows.is_empty() && tiltak_response.historikk.is_empty() {
+            metrics::registrer_uendret();
+        } else if rows.len() > 0 && tiltak_response.historikk.is_empty() {
             let mut tx = self.pg_pool.begin().await?;
 
-            let erstatt_rows = kontrollrader(&tiltak_response.historikk);
+            tiltak_deltakelse::delete_by_periode_id(&mut tx, &row.periode_id)
+                .await
+                .map_err(SynkFeil::Database)?;
+
+            let _leveranse = self
+                .producer
+                .send(arbeidssoeker_id, Melding::Tombstone)
+                .await?;
+
+            tx.commit().await?;
+            metrics::registrer_publisert();
+        } else if skal_endres(rows.as_slice(), tiltak_response.historikk.as_slice()) {
+            let mut tx = self.pg_pool.begin().await?;
+
+            let erstatt_rows: Vec<TiltakDeltakelseRow> =
+                tiltak_response.historikk.iter().map(|i| i.into()).collect();
             tiltak_deltakelse::erstatt(&mut tx, &row.periode_id, erstatt_rows.as_slice())
                 .await
                 .map_err(SynkFeil::Database)?;

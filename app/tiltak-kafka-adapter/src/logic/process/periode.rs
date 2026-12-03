@@ -1,7 +1,7 @@
-use crate::kafka::producer::HendelseProducer;
+use crate::kafka::producer::{HendelseProducer, Melding};
 use crate::logic::process::PayloadProcessor;
-use crate::model::dao::arbeidssoeker;
 use crate::model::dao::arbeidssoeker::ArbeidssoekerRow;
+use crate::model::dao::{arbeidssoeker, tiltak_deltakelse};
 use crate::model::error::PayloadProcessorError;
 use crate::model::result::ProcessorResult;
 use eksterne_hendelser::periode::Periode;
@@ -11,7 +11,7 @@ use paw_key_gen_client::client::PawKeyGenClient;
 use rdkafka::Message;
 use rdkafka::message::OwnedMessage;
 use schema_registry_converter::async_impl::schema_registry::SrSettings;
-use sqlx::{Postgres, Transaction};
+use sqlx::{Error, Postgres, Transaction};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -31,6 +31,48 @@ impl<S: HendelseProducer> PeriodeProcessor<S> {
             deserializer: AvroDeserializer::new(schema_registry_settings),
             key_gen_client,
             producer,
+        }
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn periode_startet<'a>(
+        &'a self,
+        tx: &mut Transaction<'_, Postgres>,
+        row: ArbeidssoekerRow,
+    ) -> anyhow::Result<u64> {
+        let count = arbeidssoeker::count_by_periode_id(tx, &row.periode_id).await?;
+        if count > 0 {
+            arbeidssoeker::update(tx, &row).await
+        } else {
+            arbeidssoeker::insert(tx, &row).await
+        }
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn periode_avsluttet<'a>(
+        &'a self,
+        tx: &mut Transaction<'_, Postgres>,
+        periode_id: &Uuid,
+        identitetsnummer: &str,
+    ) -> anyhow::Result<u64> {
+        let optional_row = arbeidssoeker::select_for_update(tx, periode_id).await?;
+        match optional_row {
+            Some(_row) => {
+                let deltagelser = tiltak_deltakelse::select_by_periode_id(tx, periode_id).await?;
+                let rows_affected = arbeidssoeker::delete_by_periode_id(tx, periode_id).await?;
+                if !deltagelser.is_empty() {
+                    let response = self
+                        .key_gen_client
+                        .hent(identitetsnummer.to_string())
+                        .await?;
+                    let _leveranse = self.producer.send(response.id, Melding::Tombstone).await?;
+                }
+                Ok(rows_affected)
+            }
+            None => {
+                tracing::debug!("Ingen arbeidssøker funnet for periode-id");
+                Ok(0)
+            }
         }
     }
 }
@@ -55,50 +97,20 @@ impl<S: HendelseProducer + Send + Sync> PayloadProcessor for PeriodeProcessor<S>
                 tracing::debug!("Mottok {}-hendelse", &periode);
 
                 if periode.avsluttet.is_none() {
-                    let count = arbeidssoeker::count_by_periode_id(tx, &periode.id).await?;
-                    if count > 0 {
-                        let row = ArbeidssoekerRow::from(periode);
-                        let rows_affected = arbeidssoeker::update(tx, &row).await?;
-                        tracing::debug!(
-                            "Oppdaterte arbeidssøker-rad ({} rows affected)",
-                            rows_affected
-                        );
-                    } else {
-                        let row = ArbeidssoekerRow::from(periode);
-                        let rows_affected = arbeidssoeker::insert(tx, &row).await?;
-                        tracing::debug!(
-                            "Opprettet arbeidssøker-rad ({} rows affected)",
-                            rows_affected
-                        );
-                    }
+                    let row = ArbeidssoekerRow::from(periode);
+                    let rows_affected = self.periode_startet(tx, row).await?;
+                    tracing::debug!("Oppdaterte arbeidssøker ({} rows affected)", rows_affected);
                 } else {
-                    let rows_affected = avslutt_periode(
-                        tx,
-                        &periode.id,
-                        &periode.identitetsnummer,
-                        &self.key_gen_client,
-                        self.producer.as_ref(),
-                    )
-                    .await?;
-                    tracing::debug!("Slettet arbeidssøker-rad ({} rows affected)", rows_affected);
+                    let rows_affected = self
+                        .periode_avsluttet(tx, &periode.id, &periode.identitetsnummer)
+                        .await?;
+                    tracing::debug!("Slettet arbeidssøker ({} rows affected)", rows_affected);
                 }
 
                 Ok(ProcessorResult::Continue)
             }
         }
     }
-}
-
-pub async fn avslutt_periode<S: HendelseProducer>(
-    tx: &mut Transaction<'_, Postgres>,
-    periode_id: &Uuid,
-    identitetsnummer: &str,
-    key_gen_client: &PawKeyGenClient,
-    producer: &S,
-) -> anyhow::Result<u64> {
-    // TODO 🔴: lås raden, send tombstone hvis perioden har kontrollrader, vent på bekreftelse, så DELETE
-    let _ = (identitetsnummer, key_gen_client, producer);
-    arbeidssoeker::delete_by_periode_id(tx, periode_id).await
 }
 
 impl From<Periode> for ArbeidssoekerRow {

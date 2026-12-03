@@ -105,3 +105,24 @@ pub async fn delete_by_periode_id(
     .await?;
     Ok(result.rows_affected())
 }
+
+#[tracing::instrument(skip_all)]
+pub async fn select_for_update(
+    tx: &mut Transaction<'_, Postgres>,
+    periode_id: &Uuid,
+) -> Result<Option<ArbeidssoekerRow>, sqlx::Error> {
+    sqlx::query_as::<_, ArbeidssoekerRow>(
+        r#"
+        SELECT
+            periode_id,
+            identitetsnummer,
+            periode_startet AT TIME ZONE 'UTC' AS periode_startet
+        FROM arbeidssoekere
+        WHERE periode_id = $1
+        FOR UPDATE
+        "#,
+    )
+    .bind(periode_id)
+    .fetch_optional(&mut **tx)
+    .await
+}
