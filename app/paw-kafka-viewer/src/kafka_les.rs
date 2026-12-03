@@ -473,7 +473,7 @@ fn behandle_melding(
         partisjon: message.partition(),
         tidspunkt,
         headere,
-        nokkel: handle.block_on(dekod(message.key(), avro)).visning(),
+        nokkel: handle.block_on(dekod_nokkel(message.key(), avro)),
         verdi: dekodet_verdi.visning(),
     })
 }
@@ -825,6 +825,15 @@ impl Dekodet {
     }
 }
 
+async fn dekod_nokkel(bytes: Option<&[u8]>, avro: &AvroDecoder<'static>) -> String {
+    if let Some(bytes) = bytes
+        && let Ok(bytes) = <[u8; 8]>::try_from(bytes)
+    {
+        return i64::from_be_bytes(bytes).to_string();
+    }
+    dekod(bytes, avro).await.visning()
+}
+
 async fn dekod(bytes: Option<&[u8]>, avro: &AvroDecoder<'static>) -> Dekodet {
     let Some(bytes) = bytes else {
         return Dekodet::Tekst(String::new());
@@ -866,6 +875,39 @@ fn traceparent_har_trace_id(verdi: Option<&[u8]>, trace_id: &str) -> bool {
 #[cfg(test)]
 mod tester {
     use super::*;
+
+    #[tokio::test]
+    async fn dekoder_aatte_byte_nokler_som_signert_big_endian_i64() {
+        let avro = AvroDecoder::new(SrSettings::new("http://localhost:8081".into()));
+        for verdi in [i64::MIN, -7032, -1, 0, 1, 42, i64::MAX] {
+            assert_eq!(
+                dekod_nokkel(Some(&verdi.to_be_bytes()), &avro).await,
+                verdi.to_string()
+            );
+        }
+        assert_eq!(
+            dekod_nokkel(Some(b"12345678"), &avro).await,
+            i64::from_be_bytes(*b"12345678").to_string()
+        );
+        assert_eq!(dekod(Some(b"12345678"), &avro).await.visning(), "12345678");
+    }
+
+    #[tokio::test]
+    async fn andre_nokkellengder_beholder_eksisterende_dekoding() {
+        let avro = AvroDecoder::new(SrSettings::new("http://localhost:8081".into()));
+        for bytes in [
+            None,
+            Some(b"".as_slice()),
+            Some(b"tekst".as_slice()),
+            Some(b"123456789".as_slice()),
+            Some(b"\xff\xfe\xfd".as_slice()),
+        ] {
+            assert_eq!(
+                dekod_nokkel(bytes, &avro).await,
+                dekod(bytes, &avro).await.visning()
+            );
+        }
+    }
 
     fn state(topic: usize, partition: i32, status: usize, hits: usize) -> PartisjonSøk {
         PartisjonSøk {
