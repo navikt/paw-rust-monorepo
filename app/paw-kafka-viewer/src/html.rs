@@ -25,9 +25,12 @@ form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding
 .tema button { margin-left: .5rem; font: inherit; padding: 0 .3rem; }
 .js .tema button { display: none; }
 .sok fieldset { border: 1px solid var(--kantlinje); margin: .5rem 0; }
-.felt-trace, .felt-regex { display: none; }
+.felt-trace, .felt-regex, .regex-hjelp { display: none; }
 .sok:has(input[name="modus"][value="trace"]:checked) .felt-trace { display: inline-block; }
 .sok:has(input[name="modus"][value="regex"]:checked) .felt-regex { display: inline-block; }
+.sok:has(input[name="modus"][value="regex"]:checked) .regex-hjelp { display: block; }
+.regex-hjelp > summary { white-space: normal; overflow: visible; }
+.regex-hjelp code { overflow-wrap: anywhere; }
 .sok:has(select[name="partisjon_modus"] option[value="alle"]:checked) .felt-partisjon { display: none; }
 label { display: inline-block; margin: .4rem 1rem .4rem 0; }
 input, select, button { font: inherit; padding: .3rem; }
@@ -107,6 +110,54 @@ const MODUSER: [(&str, &str); 3] = [
     ("regex", "Regex på body"),
 ];
 
+const REGEX_EKSEMPLER: [(&str, &str); 6] = [
+    (
+        "denne teksten også (hei|hade) så denne",
+        "Finner «denne teksten også hei så denne» og «denne teksten også hade så denne».",
+    ),
+    (
+        "før.*etter",
+        "Matcher «før» og deretter «etter», med null eller flere tegn mellom på samme linje.",
+    ),
+    (
+        "(?s)før.*etter",
+        "Som over, men tillater også linjeskift mellom «før» og «etter».",
+    ),
+    ("(?i)hei", "Matcher «hei», «Hei» og «HEI»."),
+    (
+        r"versjon \d+",
+        "Matcher «versjon», mellomrom og ett eller flere sifre, for eksempel «versjon 12».",
+    ),
+    (
+        r"arbeid\.start",
+        "Matcher «arbeid.start» med et bokstavelig punktum.",
+    ),
+];
+
+fn regex_hjelp() -> Markup {
+    html! {
+        details.regex-hjelp {
+            summary { "Hjelp med regex" }
+            p {
+                "Søket finner treff hvor som helst i body. Du trenger ikke "
+                code { ".*" }
+                " før og etter hele uttrykket."
+            }
+            dl {
+                @for (uttrykk, forklaring) in REGEX_EKSEMPLER {
+                    dt { code { (uttrykk) } }
+                    dd { (forklaring) }
+                }
+            }
+            p {
+                code { "." } " betyr ett vilkårlig tegn, unntatt linjeskift. "
+                code { "*" } " betyr null eller flere av tegnet eller gruppen foran. "
+                "Bruk " code { ".*" } " for wildcard. " code { "*" } " alene er ugyldig."
+            }
+        }
+    }
+}
+
 pub const TEMA_JS: &str = r#"document.documentElement.classList.add("js");
 const temaskjema = document.querySelector("form.tema");
 temaskjema?.addEventListener("change", () => temaskjema.requestSubmit());
@@ -161,6 +212,7 @@ pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
                     }
                     label.felt-trace { "Trace-id " input name="trace_id" pattern="[0-9a-f]{32}" size="34" value=(p.trace_id); }
                     label.felt-regex { "Regex " input name="regex" maxlength="1000" size="40" value=(p.regex); }
+                    (regex_hjelp())
                     button type="submit" { "Søk" }
                     " "
                     button type="submit" formaction="/" formnovalidate { "Avbryt" }
@@ -405,6 +457,71 @@ mod tests {
         let standard = side(&[], &Søkeparam::default(), Tema::Auto);
         assert!(standard.contains("value=\"en\" selected"));
         assert!(!standard.contains("value=\"alle\" selected"));
+    }
+
+    #[test]
+    fn regex_hjelp_er_sammenleggbar_og_vises_bare_i_regexmodus() {
+        let param = Søkeparam {
+            modus: "regex".into(),
+            ..Søkeparam::default()
+        };
+        let rendered = side(&[], &param, Tema::Auto);
+        assert!(rendered.contains("value=\"regex\" checked"));
+        assert!(
+            rendered.contains("<details class=\"regex-hjelp\"><summary>Hjelp med regex</summary>")
+        );
+        assert!(super::css().contains(".felt-trace, .felt-regex, .regex-hjelp { display: none; }"));
+        assert!(super::css().contains(
+            ".sok:has(input[name=\"modus\"][value=\"regex\"]:checked) .regex-hjelp { display: block; }"
+        ));
+    }
+
+    #[test]
+    fn regexeksemplene_matcher_slik_hjelpeteksten_beskriver() {
+        let cases = [
+            (
+                "denne teksten også hei så denne",
+                "denne teksten også hallo så denne",
+            ),
+            ("før noe etter", "før\netter"),
+            ("før\netter", "etter før"),
+            ("HEI", "hade"),
+            ("versjon 12", "versjon tolv"),
+            ("arbeid.start", "arbeidXstart"),
+        ];
+        for ((uttrykk, _), (treff, ikke_treff)) in super::REGEX_EKSEMPLER.iter().zip(cases) {
+            let regex = crate::web::bygg_regex(uttrykk).unwrap();
+            assert!(regex.is_match(treff), "{uttrykk} skal matche {treff:?}");
+            assert!(
+                !regex.is_match(ikke_treff),
+                "{uttrykk} skal ikke matche {ikke_treff:?}"
+            );
+        }
+        assert!(
+            crate::web::bygg_regex(super::REGEX_EKSEMPLER[0].0)
+                .unwrap()
+                .is_match("denne teksten også hade så denne")
+        );
+        assert!(
+            crate::web::bygg_regex(super::REGEX_EKSEMPLER[1].0)
+                .unwrap()
+                .is_match("føretter")
+        );
+        assert!(
+            crate::web::bygg_regex(super::REGEX_EKSEMPLER[0].0)
+                .unwrap()
+                .is_match("før denne teksten også hade så denne etterpå")
+        );
+        assert!(
+            !crate::web::bygg_regex(super::REGEX_EKSEMPLER[1].0)
+                .unwrap()
+                .is_match("før\netter")
+        );
+        assert!(
+            crate::web::bygg_regex(super::REGEX_EKSEMPLER[2].0)
+                .unwrap()
+                .is_match("før\netter")
+        );
     }
 
     #[test]

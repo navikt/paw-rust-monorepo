@@ -160,7 +160,7 @@ fn skannet_i_hendelse(hendelse: &Hendelse) -> u64 {
     }
 }
 
-fn bygg_regex(mønster: &str) -> Result<regex::Regex, StatusCode> {
+pub(crate) fn bygg_regex(mønster: &str) -> Result<regex::Regex, StatusCode> {
     if mønster.is_empty() || mønster.len() > MAKS_REGEX_LENGDE {
         return Err(StatusCode::BAD_REQUEST);
     }
