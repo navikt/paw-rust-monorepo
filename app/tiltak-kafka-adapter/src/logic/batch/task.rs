@@ -14,7 +14,7 @@ where
     S: HendelseProducer + Send + Sync + 'static,
 {
     tokio::spawn(async move {
-        if !config.synk.aktivert {
+        if !*config.synk.aktivert {
             tracing::info!("Synkronisering av tiltakshistorikk er deaktivert");
             std::future::pending().await
         } else {

@@ -252,7 +252,7 @@ Feil eller timeout etter sending kan bety at meldingen likevel ble levert. Rollb
 
 #### Konsumenten ved periodeslutt
 
-`periode::avslutt_periode` kjøres i HWM-transaksjonen. Den låser raden i `arbeidssoekere` (`select_for_update`) før kontrollradene leses, og venter dermed på en pågående synk. Uten låsen ser konsumenten ikke kontrollrader fra en ucommittet første synk, og tombstone uteblir. Ingen rad gir `Ok(0)`. Har perioden kontrollrader, hentes `arbeidssoeker_id` fra key-gen (`hent`) og tombstone sendes. Slettingen committes først når tombstone er bekreftet. Kafka- eller key-gen-feil ruller tilbake transaksjonen, og meldingen prosesseres på nytt. Er key-gen nede, stopper konsumenten til det går igjen.
+`PeriodeProcessor::periode_avsluttet` kjøres i HWM-transaksjonen. Den låser raden i `arbeidssoekere` (`select_for_update`) før kontrollradene leses, og venter dermed på en pågående synk. Uten låsen ser konsumenten ikke kontrollrader fra en ucommittet første synk, og tombstone uteblir. Ingen rad gir `Ok(0)`. Har perioden kontrollrader, hentes `arbeidssoeker_id` fra key-gen (`hent`) og tombstone sendes. Slettingen committes først når tombstone er bekreftet. Kafka- eller key-gen-feil ruller tilbake transaksjonen, og meldingen prosesseres på nytt. Er key-gen nede, stopper konsumenten til det går igjen.
 
 #### Producer
 
@@ -313,9 +313,9 @@ Steg 2 (`AKTIV` → `VENTER`) brukte `synk_interval`. Med 12 t ville rader fra e
 
 ```toml
 [synk]
-aktivert = false              # false slår av hele synk-tasken
-task_interval = "PT10M"
-synk_interval = "PT12H"       # ventetid før FERDIG/AVBRUTT går til VENTER, og perioden kvoten fordeles over
+aktivert = "${BATCH_AKTIVERT:-false}"   # false slår av hele synk-tasken
+task_interval = "${BATCH_TASK_INTERVAL}"
+synk_interval = "${BATCH_SYNK_INTERVAL}" # ventetid før FERDIG/AVBRUTT går til VENTER, og perioden kvoten fordeles over
 batch_size = 100
 batch_grace_time = "PT0S"
 request_grace_time = "PT0S"
@@ -326,9 +326,11 @@ kvote_faktor = 1.2            # slakk i kvoten per kjøring
 aktiv_timeout = "PT30M"       # ventetid før hengende AKTIV går til VENTER
 ```
 
-Lokalt er `aktivert = true`, `task_interval = "PT1M"`, `synk_interval = "PT10M"`, `batch_size = 10`, begge feilgrensene 3, `kvote_faktor = 1.2` og `aktiv_timeout = "PT5M"`. Testene har `batch_size = 100`, så kvoten blir minst 100 og jobbtestene tar alle `VENTER` i én kjøring.
+Lokalt er `aktivert = true`, `task_interval = "PT5M"`, `synk_interval = "PT15M"`, `batch_size = 10`, begge feilgrensene 3, `kvote_faktor = 1.2` og `aktiv_timeout = "PT5M"`. Testene har `batch_size = 100`, så kvoten blir minst 100 og jobbtestene tar alle `VENTER` i én kjøring.
 
-Durations leses med `duration::iso8601::deserialize` til `std::time::Duration`. `SynkConfig::synk_interval_grensed()` gir tidsgrensen `Utc::now() - synk_interval`.
+`aktivert` er `EnvField<bool>` og godtar både `true`/`false` og `"${VAR}"`/`"${VAR:-default}"`. Miljøvariablene `BATCH_*` settes i Nais-manifestet. I dev er `BATCH_TASK_INTERVAL = "PT15M"` og `BATCH_SYNK_INTERVAL = "PT6H"`. Målet for prod er `PT10M` og `PT12H` (se «Spredning av synk over 12 timer»).
+
+Durations leses med `duration::iso8601::deserialize` til `std::time::Duration`, også med `${VAR}`. `SynkConfig::synk_interval_grensed()` gir tidsgrensen `Utc::now() - synk_interval`.
 
 `[kafka]` har `paw_periode_topic` og `paw_arbeidsmarkedstiltak_topic` (`paw.arbeidsmarkedstiltak-beta-v1` i nais, `paw.arbeidsmarkedstiltak-v1` lokalt). Det siste brukes av `KafkaHendelseProducer`.
 
@@ -352,7 +354,7 @@ Scope bygges fra `NAIS_CLUSTER_NAME`, som Nais setter. Samme mønster som `tilga
 - `src/model/hendelse.rs`: `TiltakshistorikkHendelse` (JSON, camelCase) med `payload()` og `kafka_key(arbeidssoeker_id)`. `Debug` viser bare antall deltakelser. `From<TiltakshistorikkV1Response>` lager hendelsen.
 - `src/model/dao/tiltak_deltakelse.rs`: `TiltakDeltakelseRow`, `select_by_periode_id`, `erstatt(periode_id, rader)` (DELETE og så INSERT med `UNNEST`) og `count`.
 - `src/logic/batch/endring.rs`: `skal_endres(lagret, historikk)` sammenligner mengdene med `HashSet` (rød sone, skrevet av utvikleren). Enkeltrader lages med `From<&Deltakelse> for TiltakDeltakelseRow` i `tiltak_deltakelse.rs`.
-- `src/logic/process/periode.rs`: `PeriodeProcessor` med `HendelseProducer` og `PawKeyGenClient`. Periodeslutt går gjennom `avslutt_periode`, som låser, sletter og sender tombstone.
+- `src/logic/process/periode.rs`: `PeriodeProcessor` med `HendelseProducer` og `PawKeyGenClient`. Periodeslutt går gjennom `periode_avsluttet`, som låser, sletter og sender tombstone.
 - `domain/mulighetsrommet`: `Deltakelse::id()` og `oppdatert_tidspunkt()`. `norsk_ident` er `NorskIdent` med maskert `Debug`, og `Debug` for `TiltakshistorikkV1Request` viser bare antall identer.
 - `src/logic/batch/task.rs`: interval-løkke som kaller `run`. Første kjøring skjer etter ett helt `task_interval`, ikke ved oppstart. Er `aktivert = false`, logger tasken det og gjør ingenting.
 - `tests/support/`: felles testhjelpere (testdata, SQL for å opprette og lese rader, mocks for key-gen og Mulighetsrommet, config). Integrasjonstestene i `tests/batch`, `tests/logic` og `tests/model` kompileres som moduler under `tests/support/test_kafka_producer.rs`.
@@ -391,7 +393,7 @@ Navn følger prefikset i kildekoden (`paw_tiltak_kafka_adapter_`). I tillegg kom
 - `skal_endres`, som avgjør hva som sendes
 - Kvoten i batchløkken (todo 12), som styrer lasten mot Mulighetsrommet. Implementert av assistenten, utvikleren reviewer.
 
-Assistenten implementerte SQL for samtidighet og avbruddslogikken. Utvikleren reviewer. I todo 11 skrev utvikleren `skal_endres`. Assistenten implementerte låsen i `avslutt_periode` og transaksjonen i `synk_arbeidssoeker` etter eksplisitt beskjed. Utvikleren reviewer.
+Assistenten implementerte SQL for samtidighet og avbruddslogikken. Utvikleren reviewer. I todo 11 skrev utvikleren `skal_endres`. Assistenten implementerte låsen i `periode_avsluttet` og transaksjonen i `synk_arbeidssoeker` etter eksplisitt beskjed. Utvikleren reviewer.
 
 Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerplate.
 
@@ -400,7 +402,7 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
 - `domain/mulighetsrommet`: serde-tester på eksempel-JSON for alle tre deltakelsestyper og for `Ukjent`.
 - `lib/mulighetsrommet_client`: mockito, `token_client_stub`, statuskoder 200/401/403/5xx.
 - Konsument (mangler for Avro-flyten): aktiv periode oppretter rad i `arbeidssoekere`, gjentatt melding er idempotent, og avsluttet periode sletter begge rader.
-- Periodeslutt (`tests/logic/periodeslutt.rs`, `avslutt_periode`): uten kontrollrader sendes ingenting, med kontrollrader sendes tombstone, sendefeil ruller tilbake, periodeslutt venter på låsen til en pågående synk, og periodeslutt under første synk (ucommittede kontrollrader) sender tombstone.
+- Periodeslutt (`tests/logic/periodeslutt.rs`, `periode_avsluttet`): uten kontrollrader sendes ingenting, med kontrollrader sendes tombstone, sendefeil ruller tilbake, periodeslutt venter på låsen til en pågående synk, og periodeslutt under første synk (ucommittede kontrollrader) sender tombstone.
 - DAO med testcontainers-Postgres (`tests/model/tiltak_synk_dao.rs`):
   - init oppretter rader for perioder uten synk-rad, rører ikke eksisterende rader og er idempotent.
   - feilet: `antall_feil` 9 → `VENTER` med telleren urørt, 10 → `AVBRUTT`. `AKTIV` eldre enn 2 timer → `VENTER`, nyere står.
@@ -440,10 +442,10 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
     5. `TiltakshistorikkHendelse`, `kafka_key`, `From<&Deltakelse> for TiltakDeltakelseRow` og `Deltakelse`-accessorer: utført. 🔴 `skal_endres`: utført av utvikleren.
     6. `KafkaHendelseProducer`, `HendelseProducer` og `publiser_timeout`: utført, ikke testet mot ekte Kafka.
     7. Flyten i steg 5: utført. Én transaksjon med `FOR UPDATE` på `arbeidssoekere` først, `update_resultat(FERDIG)` før send, og tombstone ved tom historikk.
-    8. Tombstone i konsumenten: utført. `avslutt_periode` låser `arbeidssoekere` før kontrollradene leses.
+    8. Tombstone i konsumenten: utført. `periode_avsluttet` låser `arbeidssoekere` før kontrollradene leses.
     9. Oppdater denne fila: utført.
 12. `spredning`: utført (se «Spredning av synk over 12 timer»). Deloppgaver:
-    1. Config: `kvote_faktor = 1.2` og `aktiv_timeout = "PT30M"` i `SynkConfig` (lokalt og i nais). `synk_interval = "PT12H"` i nais. Lokalt beholdes korte intervaller. Utført.
+    1. Config: `kvote_faktor = 1.2` og `aktiv_timeout = "PT30M"` i `SynkConfig` (lokalt og i nais). `synk_interval = "PT12H"` er målet for prod (dev: `PT6H`). Lokalt beholdes korte intervaller. Utført.
     2. `aktiv_timeout` i steg 2 for hengende `AKTIV`, med servicetest: utført.
     3. 🔴 Kvote i `prosesser_ventende`: regn ut kvoten fra antall rader, claim `min(batch_size, rest)` og `BatchOutcome::KvoteBrukt`. Tester: kvoten stopper løkken, resten står i `VENTER` med urørt `antall_feil`, eldste `sist_kjoert` tas først, og kvoten er minst `batch_size`. Utført av assistenten etter eksplisitt beskjed, utvikleren reviewer.
     4. Metrikker for varighet og kvote per kjøring (kølengde finnes i `status_venter`), og `kvote` i `BatchResult` og sluttloggen: utført.
@@ -451,7 +453,7 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
 
 ## Åpne punkter
 
-- `aktivert = false` under `[synk]` i `config/nais/app_config.toml`. Synk slås på med `true`.
+- Synk styres av `BATCH_AKTIVERT` i Nais-manifestet (`true` i dev). Mangler variabelen, er synk av.
 - Før publisering slås på i prod (utenfor dette repoet): deklarative ACL-er på topicet, retention og compaction-lag (`delete.retention.ms`) slik at tombstones og gamle verdier med fnr faktisk forsvinner, håndtering av adressebeskyttelse, og pgaudit. Read-ACL begrenses fordi topicet har fnr.
 - Mål minnebruken med producer (limit 32Mi).
 - `isReady` mangler sjekk av database og konsument (se Nais).

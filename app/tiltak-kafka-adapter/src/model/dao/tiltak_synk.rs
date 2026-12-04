@@ -13,10 +13,19 @@ pub struct TiltakSynkRow {
     pub antall_feil: i32,
 }
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(sqlx::FromRow)]
 pub struct BatchTiltakSynkRow {
     pub periode_id: Uuid,
     pub identitetsnummer: String,
+}
+
+impl std::fmt::Debug for BatchTiltakSynkRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BatchTiltakSynkRow")
+            .field("periode_id", &self.periode_id)
+            .field("identitetsnummer", &"***********")
+            .finish()
+    }
 }
 
 #[tracing::instrument(skip_all)]
@@ -282,4 +291,18 @@ fn er_kollisjon(error: &sqlx::Error) -> bool {
         .as_database_error()
         .and_then(|e| e.code())
         .is_some_and(|code| code == SERIALIZATION_FAILURE || code == DEADLOCK_DETECTED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_viser_ikke_identitetsnummer() {
+        let row = BatchTiltakSynkRow {
+            periode_id: Uuid::nil(),
+            identitetsnummer: "12345678901".to_string(),
+        };
+        assert!(!format!("{row:?}").contains("12345678901"));
+    }
 }

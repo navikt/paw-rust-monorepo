@@ -116,7 +116,11 @@ async fn main() -> anyhow::Result<()> {
 
     let metrics_task = metrics_task(app_config.clone(), pg_pool.clone());
 
-    let router = build_router(app_state.clone(), auth_state, mulighetsrommet_client.clone());
+    let router = build_router(
+        app_state.clone(),
+        auth_state,
+        mulighetsrommet_client.clone(),
+    );
     let server_task = web_server_task(router).await;
 
     let signal_task = shutdown_signal_task();

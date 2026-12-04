@@ -5,7 +5,7 @@ paw_periode_topic = "paw.arbeidssokerperioder-v1"
 paw_arbeidsmarkedstiltak_topic = "paw.arbeidsmarkedstiltak-beta-v1"
 
 [synk]
-aktivert = false
+aktivert = "${BATCH_AKTIVERT:-false}"
 task_interval = "${BATCH_TASK_INTERVAL}"
 synk_interval = "${BATCH_SYNK_INTERVAL}"
 batch_size = 100

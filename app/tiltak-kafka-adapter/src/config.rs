@@ -9,7 +9,7 @@ use paw_rust_base::config::duration;
 use paw_rust_base::{config::read_toml_config, read_config_file};
 use paw_sqlx::config::DatabaseConfig;
 use serde::Deserialize;
-use serde_env_field::env_field_wrap;
+use serde_env_field::{EnvField, env_field_wrap};
 use std::time::Duration;
 use texas_client::config::TokenClientConfig;
 
@@ -25,7 +25,7 @@ pub struct AppConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SynkConfig {
-    pub aktivert: bool,
+    pub aktivert: EnvField<bool>,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
     pub task_interval: Duration,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
@@ -152,7 +152,7 @@ mod tests {
         batch_size: i64,
     ) -> SynkConfig {
         SynkConfig {
-            aktivert: true,
+            aktivert: EnvField::from(true),
             task_interval,
             synk_interval,
             batch_size,
@@ -185,5 +185,43 @@ mod tests {
         assert_eq!(config.kvote(5), 10);
         assert_eq!(config.kvote(50), 10);
         assert_eq!(config.kvote(100), 12);
+    }
+
+    fn synk_toml(aktivert: &str) -> String {
+        format!(
+            r#"
+            aktivert = {aktivert}
+            task_interval = "PT10M"
+            synk_interval = "PT12H"
+            batch_size = 100
+            batch_grace_time = "PT0S"
+            request_grace_time = "PT0S"
+            maks_feil_per_rad = 10
+            maks_feil_per_kjoering = 10
+            publiser_timeout = "PT10S"
+            kvote_faktor = 1.2
+            aktiv_timeout = "PT30M"
+            "#
+        )
+    }
+
+    #[test]
+    fn aktivert_leses_som_bool() {
+        let toml = synk_toml("true");
+        let config = read_toml_config::<SynkConfig>(&toml).unwrap();
+        assert!(*config.aktivert);
+    }
+
+    #[test]
+    fn aktivert_bruker_default_naar_miljoevariabel_mangler() {
+        let toml = synk_toml(r#""${PAW_TEST_SYNK_AKTIVERT_MANGLER:-false}""#);
+        let config = read_toml_config::<SynkConfig>(&toml).unwrap();
+        assert!(!*config.aktivert);
+    }
+
+    #[test]
+    fn aktivert_feiler_naar_miljoevariabel_mangler_uten_default() {
+        let toml = synk_toml(r#""${PAW_TEST_SYNK_AKTIVERT_MANGLER}""#);
+        assert!(read_toml_config::<SynkConfig>(&toml).is_err());
     }
 }

@@ -1,12 +1,23 @@
 use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
+use std::fmt;
 use uuid::Uuid;
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(sqlx::FromRow)]
 pub struct ArbeidssoekerRow {
     pub periode_id: Uuid,
     pub identitetsnummer: String,
     pub periode_startet: DateTime<Utc>,
+}
+
+impl fmt::Debug for ArbeidssoekerRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ArbeidssoekerRow")
+            .field("periode_id", &self.periode_id)
+            .field("identitetsnummer", &"***********")
+            .field("periode_startet", &self.periode_startet)
+            .finish()
+    }
 }
 
 #[tracing::instrument(skip_all)]
@@ -125,4 +136,19 @@ pub async fn select_for_update(
     .bind(periode_id)
     .fetch_optional(&mut **tx)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_viser_ikke_identitetsnummer() {
+        let row = ArbeidssoekerRow {
+            periode_id: Uuid::nil(),
+            identitetsnummer: "12345678901".to_string(),
+            periode_startet: Utc::now(),
+        };
+        assert!(!format!("{row:?}").contains("12345678901"));
+    }
 }

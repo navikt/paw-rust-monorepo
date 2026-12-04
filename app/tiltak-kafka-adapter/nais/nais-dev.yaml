@@ -25,6 +25,8 @@ spec:
       value: "$(DB_TILTAK_SSLCERT)"
     - name: PGSSLKEY
       value: "$(DB_TILTAK_SSLKEY)"
+    - name: BATCH_AKTIVERT
+      value: "true"
     - name: BATCH_TASK_INTERVAL
       value: "PT15M"
     - name: BATCH_SYNK_INTERVAL
