@@ -4,9 +4,16 @@
 mod common;
 
 use arbeidssoekerregisteret_internkontroll::features::innlesing::record::kafka_record_oppslag::hent_kafka_record;
+use arbeidssoekerregisteret_internkontroll::features::innlesing::{
+    message_processor::InternkontrollMessageProcessor,
+    metadata::{meldinger::Dekodere, signing_keys::SigningKeyDbIds},
+    topic_catalog::subscribed_topics,
+};
 use common::melding::Melding;
 use common::{TestApp, topic_navn};
+use paw_kafka::signing::{RecordVerifier, SIGNATURE_HEADER, SIGNING_KEY_ID_HEADER};
 use paw_kafka::topics::Topic;
+use paw_rust_base::env::RuntimeEnv;
 use paw_test::hendelse_builder::StartetBuilder;
 use rdkafka::message::OwnedMessage;
 use rdkafka::{Message, Timestamp};
@@ -14,6 +21,118 @@ use test_data_generator::eksterne_hendelser::create_dummy_start_periode;
 use uuid::Uuid;
 
 const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
+
+async fn bruk_innebygde_signeringsnokler(app: &mut TestApp) {
+    let katalog = subscribed_topics(RuntimeEnv::Local);
+    let verifier = RecordVerifier::from_embedded_keys().unwrap();
+    let mut conn = app.pool.acquire().await.unwrap();
+    let signing_key_id_map = SigningKeyDbIds::new_from_db(verifier.key_ids(), &mut conn)
+        .await
+        .unwrap();
+    app.processor = InternkontrollMessageProcessor::new(
+        katalog.signing_required_catalog(),
+        verifier,
+        app.topic_ids.clone(),
+        Dekodere::new(katalog.topic_names_mapping(), app.sr_settings.clone()),
+        katalog,
+        signing_key_id_map,
+    );
+}
+
+fn frist_ms() -> i64 {
+    "2026-10-01T00:00:00Z"
+        .parse::<chrono::DateTime<chrono::Utc>>()
+        .unwrap()
+        .timestamp_millis()
+}
+
+fn melding_med_mismatch(partisjon: i32, tidspunkt_ms: i64) -> Melding<StartetBuilder> {
+    Melding::ny(StartetBuilder::default())
+        .partisjon(partisjon)
+        .tidspunkt_ms(tidspunkt_ms)
+        .header(SIGNATURE_HEADER, b"MAYCAQECAQE".to_vec())
+        .header(
+            SIGNING_KEY_ID_HEADER,
+            b"prod-paw-api-inngang-ecdsa-v1".to_vec(),
+        )
+}
+
+#[tokio::test]
+async fn signaturstatus_for_manglende_og_feil_signatur_ved_fristen() {
+    let mut app = TestApp::start().await;
+    bruk_innebygde_signeringsnokler(&mut app).await;
+    let frist_ms = frist_ms();
+    let tilfeller = [
+        (0, -1, false, "unsigned_before_required"),
+        (1, -1, true, "unsigned_before_required"),
+        (2, 0, false, "missing_signature"),
+        (3, 0, true, "signature_mismatch"),
+        (4, 1, false, "missing_signature"),
+        (5, 1, true, "signature_mismatch"),
+    ];
+
+    for (partisjon, delta_ms, mismatch, _) in tilfeller {
+        let timestamp_ms = frist_ms + delta_ms;
+        let melding = if mismatch {
+            melding_med_mismatch(partisjon, timestamp_ms)
+        } else {
+            Melding::ny(StartetBuilder::default())
+                .partisjon(partisjon)
+                .tidspunkt_ms(timestamp_ms)
+        };
+        app.les_inn(melding).await;
+    }
+
+    let statuser: Vec<(i32, String)> = sqlx::query_as(
+        "SELECT record_partition, signature_status::text FROM record_metadata ORDER BY record_partition",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        statuser,
+        tilfeller
+            .into_iter()
+            .map(|(partisjon, _, _, status)| (partisjon, status.to_string()))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
+async fn gammel_melding_bruker_referansetidens_signaturkrav() {
+    let mut app = TestApp::start().await;
+    bruk_innebygde_signeringsnokler(&mut app).await;
+    let frist_ms = frist_ms();
+    app.les_inn(
+        Melding::ny(StartetBuilder::default())
+            .partisjon(0)
+            .tidspunkt_ms(frist_ms + 1),
+    )
+    .await;
+    app.les_inn(
+        Melding::ny(StartetBuilder::default())
+            .partisjon(0)
+            .tidspunkt_ms(frist_ms - 1),
+    )
+    .await;
+    app.les_inn(melding_med_mismatch(0, frist_ms - 1)).await;
+
+    let rader: Vec<(i64, i64, String)> = sqlx::query_as(
+        "SELECT record_offset, record_timestamp_ms, signature_status::text
+         FROM record_metadata ORDER BY record_offset",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rader,
+        vec![
+            (0, frist_ms + 1, "missing_signature".into()),
+            (1, frist_ms - 1, "missing_signature".into()),
+            (2, frist_ms - 1, "signature_mismatch".into()),
+        ]
+    );
+}
 
 #[tokio::test]
 async fn meldinger_lagres_med_metadata_og_backup_etter_topic() {

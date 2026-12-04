@@ -85,6 +85,13 @@ impl InternkontrollMessageProcessor {
                     .signing_required_from
                     .signing_required(msg.topic(), reference_time_ms);
                 match signature {
+                    //Enkelte applikasjoner bare gjenbrukt signatur fra innkommende meldinger,
+                    //dette var standard for kafka-streams dersom headers ikke ble eksplisitt fjernet.
+                    Signature::CryptographicMismatch {
+                        signing_key_id: _string,
+                    } if !(signing_is_requiered.unwrap_or(true)) => {
+                        Signature::UnsignedBeforeRequired
+                    }
                     Signature::Missing if !(signing_is_requiered.unwrap_or(true)) => {
                         Signature::UnsignedBeforeRequired
                     }
