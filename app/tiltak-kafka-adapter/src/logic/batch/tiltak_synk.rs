@@ -84,7 +84,7 @@ impl<S: HendelseProducer + Send + Sync> TiltakSynkJobb<S> {
         );
 
         // Steg 5
-        let (kvote, slutt) = match self.tiltak_synk_service.beregn_kvote().await {
+        let (kvote, slutt) = match self.tiltak_synk_service.beregn_batch_size().await {
             Ok(kvote) => {
                 metrics::registrer_kvote(kvote);
                 let slutt = match self

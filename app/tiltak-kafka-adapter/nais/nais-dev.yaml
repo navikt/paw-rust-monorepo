@@ -27,6 +27,8 @@ spec:
       value: "$(DB_TILTAK_SSLKEY)"
     - name: BATCH_AKTIVERT
       value: "true"
+    - name: BATCH_MIN_SIZE
+      value: "1000"
     - name: BATCH_TASK_INTERVAL
       value: "PT15M"
     - name: BATCH_SYNK_INTERVAL

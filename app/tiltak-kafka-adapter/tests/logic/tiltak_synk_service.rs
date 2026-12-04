@@ -5,6 +5,7 @@ use crate::support::test_data::{
     init_pool, opprett_arbeidssoeker, opprett_komplett, opprett_komplett_batch,
 };
 use std::ops::ControlFlow;
+use serde_env_field::EnvField;
 use tiltak_kafka_adapter::logic::batch::process::BatchOutcome;
 use tiltak_kafka_adapter::logic::service::tiltak_synk::{Gjenoppretting, TiltakSynkService};
 use tiltak_kafka_adapter::model::dao::tiltak_synk;
@@ -173,7 +174,7 @@ async fn resultat_og_frigi_respekterer_synk_id() {
 async fn behandler_alle_batcher_til_ingen_venter() {
     let pool = init_pool().await;
     let mut config = synk_config();
-    config.batch_size = 10;
+    config.batch_min_size = EnvField::from(10);
     let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
 
     opprett_komplett_batch(&pool, 25, SynkStatus::Venter).await;
@@ -281,7 +282,7 @@ async fn hengende_aktiv_frigis_etter_aktiv_timeout() {
 async fn stopper_naar_kvoten_er_brukt() {
     let pool = init_pool().await;
     let mut config = synk_config();
-    config.batch_size = 10;
+    config.batch_min_size = EnvField::from(10);
     let service = TiltakSynkService::new(pool.clone(), app_config(config.clone()));
 
     opprett_komplett_batch(&pool, 25, SynkStatus::Venter).await;

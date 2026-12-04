@@ -11,6 +11,7 @@ use crate::support::test_data::{
 };
 use crate::support::timestamp;
 use chrono::{DateTime, Utc};
+use serde_env_field::EnvField;
 use sqlx::PgPool;
 use std::sync::Arc;
 use tiltak_kafka_adapter::config::SynkConfig;
@@ -157,8 +158,8 @@ async fn stopper_ved_maks_feil_og_frigir_resten() {
     }
 
     let mut config = synk_config();
-    config.batch_size = 4;
-    config.kvote_faktor = 24.0;
+    config.batch_min_size = EnvField::from(4);
+    config.batch_size_factor = 24.0;
     let mocks = create_mocks_from_http_status(responses).await;
     let jobb = create_tiltak_synk_jobb(&pool, &config, mocks.server.url(), TestProducer::new(None));
 

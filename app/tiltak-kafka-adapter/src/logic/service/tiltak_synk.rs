@@ -93,34 +93,34 @@ impl TiltakSynkService {
     }
 
     #[tracing::instrument(skip_all)]
-    pub async fn beregn_kvote(&self) -> anyhow::Result<i64> {
+    pub async fn beregn_batch_size(&self) -> anyhow::Result<i64> {
         let mut tx = self.pg_pool.begin().await?;
         let antall = tiltak_synk::count(&mut tx).await?;
         tx.commit().await?;
-        Ok(self.config.synk.kvote(antall))
+        Ok(self.config.synk.batch_size(antall))
     }
 
     #[tracing::instrument(skip_all)]
     pub async fn prosesser_ventende(
         &self,
         synk_id: &Uuid,
-        kvote: i64,
+        batch_size: i64,
         processor: &mut (impl BatchProcessor + Send),
     ) -> anyhow::Result<BatchOutcome> {
-        let mut gjenstaar = kvote;
+        let mut remaining_size = batch_size;
         loop {
-            if gjenstaar <= 0 {
+            if remaining_size <= 0 {
                 return Ok(BatchOutcome::KvoteBrukt);
             }
-            let grense = gjenstaar.min(self.config.synk.batch_size);
+            let limit = remaining_size.min(*self.config.synk.batch_min_size);
             let mut tx = self.pg_pool.begin().await?;
-            let rows = tiltak_synk::select_batch(&mut tx, synk_id, grense).await?;
+            let rows = tiltak_synk::select_batch(&mut tx, synk_id, limit).await?;
             tx.commit().await?;
 
             if rows.is_empty() {
                 return Ok(BatchOutcome::IngenVentende);
             }
-            gjenstaar -= rows.len() as i64;
+            remaining_size -= rows.len() as i64;
             if processor.process(synk_id, rows).await.is_break() {
                 return Ok(BatchOutcome::Stoppet);
             }

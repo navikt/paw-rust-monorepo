@@ -8,13 +8,13 @@ pub fn synk_config() -> SynkConfig {
         aktivert: EnvField::from(true),
         task_interval: Duration::from_mins(10),
         synk_interval: Duration::from_hours(2),
-        batch_size: 100,
+        batch_min_size: EnvField::from(100),
         batch_grace_time: Duration::ZERO,
         request_grace_time: Duration::ZERO,
         maks_feil_per_rad: 10,
         maks_feil_per_kjoering: 10,
         publiser_timeout: Duration::from_secs(10),
-        kvote_faktor: 1.2,
+        batch_size_factor: 1.2,
         aktiv_timeout: Duration::from_mins(30),
     }
 }

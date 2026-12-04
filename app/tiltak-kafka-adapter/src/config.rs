@@ -30,7 +30,8 @@ pub struct SynkConfig {
     pub task_interval: Duration,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
     pub synk_interval: Duration,
-    pub batch_size: i64,
+    pub batch_min_size: EnvField<i64>,
+    pub batch_size_factor: f64,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
     pub batch_grace_time: Duration,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
@@ -39,7 +40,6 @@ pub struct SynkConfig {
     pub maks_feil_per_kjoering: u32,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
     pub publiser_timeout: Duration,
-    pub kvote_faktor: f64,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
     pub aktiv_timeout: Duration,
 }
@@ -53,12 +53,10 @@ impl SynkConfig {
         Ok(Utc::now() - chrono::Duration::from_std(self.aktiv_timeout)?)
     }
 
-    /// Antall rader én kjøring kan claime, slik at alle rader synkes i løpet av `synk_interval`.
-    /// Minst `batch_size`, så små tabeller ikke synkes én rad per kjøring.
-    pub fn kvote(&self, antall_rader: i64) -> i64 {
-        let andel = self.task_interval.as_secs_f64() / self.synk_interval.as_secs_f64();
-        let kvote = (antall_rader as f64 * andel * self.kvote_faktor).ceil() as i64;
-        kvote.max(self.batch_size)
+    pub fn batch_size(&self, row_count: i64) -> i64 {
+        let quota = self.task_interval.as_secs_f64() / self.synk_interval.as_secs_f64();
+        let batch_size = (row_count as f64 * quota * self.batch_size_factor).ceil() as i64;
+        batch_size.max(*self.batch_min_size)
     }
 }
 
@@ -148,20 +146,20 @@ mod tests {
     fn config(
         task_interval: Duration,
         synk_interval: Duration,
-        kvote_faktor: f64,
-        batch_size: i64,
+        batch_size_factor: f64,
+        batch_min_size: i64,
     ) -> SynkConfig {
         SynkConfig {
             aktivert: EnvField::from(true),
             task_interval,
             synk_interval,
-            batch_size,
+            batch_min_size: EnvField::from(batch_min_size),
+            batch_size_factor,
             batch_grace_time: Duration::ZERO,
             request_grace_time: Duration::ZERO,
             maks_feil_per_rad: 10,
             maks_feil_per_kjoering: 10,
             publiser_timeout: Duration::from_secs(10),
-            kvote_faktor,
             aktiv_timeout: Duration::from_mins(30),
         }
     }
@@ -169,22 +167,22 @@ mod tests {
     #[test]
     fn kvote_fordeler_rader_over_synk_interval() {
         let config = config(Duration::from_mins(10), Duration::from_hours(12), 1.2, 100);
-        assert_eq!(config.kvote(200_000), 3334);
+        assert_eq!(config.batch_size(200_000), 3334);
     }
 
     #[test]
     fn kvote_rundes_opp() {
         let config = config(Duration::from_mins(10), Duration::from_hours(12), 1.0, 1);
-        assert_eq!(config.kvote(73), 2);
+        assert_eq!(config.batch_size(73), 2);
     }
 
     #[test]
     fn kvote_er_minst_batch_size() {
         let config = config(Duration::from_mins(1), Duration::from_mins(10), 1.2, 10);
-        assert_eq!(config.kvote(0), 10);
-        assert_eq!(config.kvote(5), 10);
-        assert_eq!(config.kvote(50), 10);
-        assert_eq!(config.kvote(100), 12);
+        assert_eq!(config.batch_size(0), 10);
+        assert_eq!(config.batch_size(5), 10);
+        assert_eq!(config.batch_size(50), 10);
+        assert_eq!(config.batch_size(100), 12);
     }
 
     fn synk_toml(aktivert: &str) -> String {
@@ -193,13 +191,13 @@ mod tests {
             aktivert = {aktivert}
             task_interval = "PT10M"
             synk_interval = "PT12H"
-            batch_size = 100
+            batch_min_size = 100
+            batch_size_factor = 1.2
             batch_grace_time = "PT0S"
             request_grace_time = "PT0S"
             maks_feil_per_rad = 10
             maks_feil_per_kjoering = 10
             publiser_timeout = "PT10S"
-            kvote_faktor = 1.2
             aktiv_timeout = "PT30M"
             "#
         )
