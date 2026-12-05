@@ -18,7 +18,7 @@ mulighetsrommet = { path = "../../domain/mulighetsrommet" }
 paw_rust_base = { path = "../../lib/paw_rust_base", features = ["axum"] }
 paw_observability = { path = "../../lib/paw_observability" }
 paw_sqlx = { path = "../../lib/paw_sqlx" }
-paw_kafka = { path = "../../lib/paw_kafka" }
+paw_kafka = { path = "../../lib/paw_kafka", features = ["hwm", "signing", "producer"] }
 paw_avro_serde = { path = "../../lib/paw_avro_serde" }
 nais_schema_registry = { path = "../../lib/nais_schema_registry" }
 paw_key_gen_client = { path = "../../lib/paw_key_gen_client" }

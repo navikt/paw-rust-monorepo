@@ -75,6 +75,13 @@ impl AppKafkaConfig {
 
 #[env_field_wrap]
 #[derive(Debug, Deserialize)]
+pub struct SigningConfig {
+    pub env: String,
+    pub secret_dir: String,
+}
+
+#[env_field_wrap]
+#[derive(Debug, Deserialize)]
 pub struct AppOtelTracingConfig {
     pub format: String,
     pub directives: Vec<String>,
@@ -132,6 +139,11 @@ pub fn read_token_client_config() -> anyhow::Result<TokenClientConfig> {
 pub fn read_paw_key_gen_client_config() -> anyhow::Result<PawKeyGenClientConfig> {
     let content = read_config_file!("paw_key_gen_client_config.toml");
     Ok(read_toml_config::<PawKeyGenClientConfig>(content)?)
+}
+
+pub fn read_signing_config() -> anyhow::Result<SigningConfig> {
+    let content = read_config_file!("signing_config.toml");
+    Ok(read_toml_config::<SigningConfig>(content)?)
 }
 
 pub fn read_mulighetsrommet_client_config() -> anyhow::Result<MulighetsrommetClientConfig> {

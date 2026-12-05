@@ -1,8 +1,10 @@
 use crate::kafka::factory::create_kafka_producer;
 use crate::model::hendelse::{TiltakshistorikkHendelse, kafka_key};
 use paw_kafka::kafka_config::KafkaConfig;
+use paw_kafka::producer::{SignedProducer, SignedSendError};
+use paw_kafka::signing::{RecordSigner, SignError};
 use rdkafka::error::KafkaError;
-use rdkafka::producer::{FutureProducer, FutureRecord};
+use rdkafka::producer::FutureRecord;
 use rdkafka::util::Timeout;
 use std::future::Future;
 use std::sync::Arc;
@@ -23,8 +25,19 @@ pub struct Leveranse {
 pub enum SendFeil {
     #[error("Kunne ikke serialisere hendelse: {0}")]
     Serialisering(#[from] serde_json::Error),
+    #[error("Signering feilet: {0}")]
+    Signering(#[from] SignError),
     #[error("Kafka-levering feilet: {0}")]
     Kafka(#[from] KafkaError),
+}
+
+impl From<SignedSendError> for SendFeil {
+    fn from(error: SignedSendError) -> Self {
+        match error {
+            SignedSendError::Sign(error) => SendFeil::Signering(error),
+            SignedSendError::Kafka(error) => SendFeil::Kafka(error),
+        }
+    }
 }
 
 pub trait HendelseProducer {
@@ -35,8 +48,9 @@ pub trait HendelseProducer {
     ) -> impl Future<Output = Result<Leveranse, SendFeil>> + Send;
 }
 
+/// Every message is signed (`x-paw-signature`, `x-paw-signing-key-id`) before it is sent.
 pub struct KafkaHendelseProducer {
-    producer: FutureProducer,
+    producer: SignedProducer,
     topic: String,
     publiser_timeout: Duration,
 }
@@ -46,8 +60,12 @@ impl KafkaHendelseProducer {
         kafka_config: &KafkaConfig,
         topic: String,
         publiser_timeout: Duration,
+        signer: RecordSigner,
     ) -> anyhow::Result<Arc<Self>> {
-        let producer = create_kafka_producer(kafka_config, publiser_timeout)?;
+        let producer = SignedProducer::new(
+            create_kafka_producer(kafka_config, publiser_timeout)?,
+            signer,
+        );
         Ok(Arc::new(Self {
             producer,
             topic,
@@ -79,8 +97,7 @@ impl HendelseProducer for KafkaHendelseProducer {
         let delivery = self
             .producer
             .send(record, Timeout::After(self.publiser_timeout))
-            .await
-            .map_err(|(err, _)| SendFeil::Kafka(err))?;
+            .await?;
 
         tracing::debug!(
             partition = delivery.partition,

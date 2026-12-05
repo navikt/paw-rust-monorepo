@@ -1,0 +1,2 @@
+env = "${NAIS_CLUSTER_NAME}"
+secret_dir = "/var/run/secrets/kafka-signing"

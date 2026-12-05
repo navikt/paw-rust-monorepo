@@ -221,6 +221,7 @@ Frigi (`frigi_aktive`) bruker malen i `update_status_by_betingelse` med `AKTIV` 
 - Tom `historikk` sendes aldri.
 - Endres `arbeidssoeker_id` (identitetsmerge), blir siste verdi på gammel key liggende uten tombstone (orphan). Det er akseptert.
 - Samme verdi kan komme to ganger på samme key (se duplikatvindu under).
+- Alle meldinger, også tombstones, er signert med ECDSA P-256 (se «Signering»). Headerne er `x-paw-signature` (Base64URL DER) og `x-paw-signing-key-id` (`dev-` eller `prod-paw-tiltak-kafka-adapter-ecdsa-v1`). Signaturen dekker key, `traceparent`, timestamp (CreateTime) og verdi. Den dekker ikke topic, partisjon, offset eller andre headere.
 
 #### Når jobben sender
 
@@ -257,6 +258,28 @@ Feil eller timeout etter sending kan bety at meldingen likevel ble levert. Rollb
 #### Producer
 
 `KafkaHendelseProducer` (`src/kafka/producer.rs`) lager en `FutureProducer` med `create_kafka_producer` (`src/kafka/factory.rs`) fra `KafkaConfig::rdkafka_client_config()`. `producer_config` fjerner konsumentinnstillingene og setter `acks=all`, `enable.idempotence=true`, `message.timeout.ms = publiser_timeout`, `queue.buffering.max.kbytes=1024`, `queue.buffering.max.messages=1000`, `linger.ms=0` og `compression.type=lz4`. lz4 er alltid med i librdkafka. zstd krever `zstd`-featuren på rdkafka, som workspace ikke har. `send` venter på leveringen og returnerer `Leveranse { partition, offset }`. Køventetiden er også `publiser_timeout`, så verste fall er omtrent 2 × `publiser_timeout`.
+
+#### Signering
+
+`KafkaHendelseProducer` sender gjennom `paw_kafka::producer::SignedProducer`. rdkafka gir ikke tilgang til librdkafka-interceptors, så interceptorene kjører i en wrapper rundt `FutureProducer`:
+
+1. `TraceparentInterceptor` legger på W3C `traceparent` fra aktiv span hvis headeren mangler.
+2. `TimestampInterceptor` setter timestamp (CreateTime) til nå hvis den mangler.
+3. `RecordSigner::sign_record` signerer. `SignedProducer` signerer alltid til slutt, så ingen interceptor kan endre recorden etter signeringen. Den underliggende `FutureProducer` er ikke tilgjengelig.
+
+Egne interceptorer implementerer `paw_kafka::producer::RecordInterceptor` og kjedes med tupler, `(A, B)`. Usignert bruk går gjennom `InterceptingProducer`.
+
+- Oppstart: `create_record_signer` leser `PAW_SIGNING_KEY_ID` og `PAW_SIGNING_PRIVATE_KEY_PKCS8_BASE64` fra `signing_config.secret_dir` med `RecordSigner::from_secret_dir_checked`. Appen starter ikke hvis filene mangler, key-id ikke passer med miljøet (`dev-`/`prod-` etter `NAIS_CLUSTER_NAME`), key-id ikke er aktiv i `embedded_keys()` eller den private nøkkelen ikke matcher den registrerte offentlige nøkkelen. Lokalt godtas bare key-id utenfor katalogen og uten `dev-`/`prod-`.
+- Per melding: feiler signeringen, sendes ingenting. `SendFeil::Signering` gir rollback og `FEILET`, som andre sendefeil.
+- Nøkkelhygiene: `Debug` for `RecordSigner` viser bare `key_id`. Mellomverdier med nøkkelmateriale nullstilles (`Zeroizing`). Meldingen som rdkafka returnerer ved send-feil, kastes, så fnr ikke havner i feil eller logger.
+- Lokalt: `just signing-key-local` lager nøkkel i `/tmp/paw-tiltak-kafka-adapter/kafka-signing` (overstyres med `PAW_SIGNING_SECRET_DIR`).
+
+Krav til konsumentene (signaturen alene er ikke nok):
+
+- Knytt key-id til topic. `*-paw-tiltak-kafka-adapter-*` er bare gyldig på `paw.arbeidsmarkedstiltak-beta-v1`. Topic er ikke signert, så en signert record kan ellers flyttes til et annet topic.
+- En gammel signert verdi kan publiseres igjen etter en tombstone og gjenopprette fnr i det compactede topicet. Konsumenter bør avvise en record med signert timestamp eldre enn siste kjente på samme key. Skrive-ACL på topicet er hovedforsvaret.
+- Stol bare på `traceparent` blant headerne. Andre headere er ikke signert.
+- Tom verdi og tombstone gir like signerte bytes. Produceren sender aldri tom verdi.
 
 ### Spredning av synk over 12 timer (todo 12, utført)
 
@@ -334,6 +357,8 @@ Durations leses med `duration::iso8601::deserialize` til `std::time::Duration`, 
 
 `[kafka]` har `paw_periode_topic` og `paw_arbeidsmarkedstiltak_topic` (`paw.arbeidsmarkedstiltak-beta-v1` i nais, `paw.arbeidsmarkedstiltak-v1` lokalt). Det siste brukes av `KafkaHendelseProducer`.
 
+`signing_config.toml` har `secret_dir` (nais: `/var/run/secrets/kafka-signing`) og `miljoe` (nais: `${NAIS_CLUSTER_NAME}`, lokalt `local`).
+
 Klientconfig ligger i egne filer, som i `kartlegging-api`:
 
 | Fil | Nais |
@@ -350,7 +375,7 @@ Scope bygges fra `NAIS_CLUSTER_NAME`, som Nais setter. Samme mønster som `tilga
 - `src/logic/service/tiltak_synk.rs`: `TiltakSynkService` med de spissede overgangene, hver i egen transaksjon: `init_manglende`, `prosesser_feilede` (steg 2, med hengende `AKTIV`, returnerer `Gjenoppretting`), `prosesser_avbrutte` (steg 3), `prosesser_ferdige` (steg 4), `beregn_kvote`, `prosesser_ventende(synk_id, kvote, processor)` (steg 5, batchløkken, returnerer `BatchOutcome`) og `frigi_aktive(synk_id)`.
 - `src/logic/batch/process.rs`: `BatchOutcome` (`IngenVentende`, `Stoppet` eller `KvoteBrukt`), `BatchResult`, `trait BatchProcessor` (`process(rows) -> ControlFlow<()>`) og `TiltakshistorikkBatchProcessor`. Callbacken er en trait og ikke en `AsyncFnMut`-closure, fordi futures fra async closures ikke blir `Send` og ikke kan kjøres i `tokio::spawn`. Processoren lages per kjøring og eier tellerne (`synkronisert`, `feilet`, `feil_teller`). `process_row` returnerer et `RowResult`, og `process` teller og sjekker `maks_feil_per_kjoering` per rad. Løkka eier `slutt`, `run` eier `frigitt` og `kvote`, og `resultat(slutt, frigitt, kvote)` setter sammen `BatchResult`.
 - `src/logic/batch/tiltak_synk.rs`: `TiltakSynkJobb` med `run(synk_id)` som kjører de fem stegene gjennom `TiltakSynkService` og returnerer `BatchResult`. Jobben lager en ny `TiltakshistorikkBatchProcessor` for steg 5 i hver kjøring, beregner kvoten og måler varigheten.
-- `src/kafka/producer.rs`: `trait HendelseProducer` med `send(arbeidssoeker_id, Melding)`, der `Melding` er `Verdi(&TiltakshistorikkHendelse)` eller `Tombstone`. `KafkaHendelseProducer`, `Leveranse` og `SendFeil`. `src/kafka/factory.rs`: `create_kafka_producer` og `producer_config`. `HendelseProducer` er eneste test-søm mot Kafka. Testene bruker `TestProducer` (`tests/support/producer.rs`), som registrerer meldingene, kan feile (`feilende()`) og kan slette ulåste perioder under sending.
+- `src/kafka/producer.rs`: `trait HendelseProducer` med `send(arbeidssoeker_id, Melding)`, der `Melding` er `Verdi(&TiltakshistorikkHendelse)` eller `Tombstone`. `KafkaHendelseProducer` (over `SignedProducer`), `Leveranse` og `SendFeil`. `src/kafka/factory.rs`: `create_kafka_producer`, `producer_config` og `create_record_signer`. `HendelseProducer` er eneste test-søm mot Kafka. Testene bruker `TestProducer` (`tests/support/producer.rs`), som registrerer meldingene, kan feile (`feilende()`) og kan slette ulåste perioder under sending.
 - `src/model/hendelse.rs`: `TiltakshistorikkHendelse` (JSON, camelCase) med `payload()` og `kafka_key(arbeidssoeker_id)`. `Debug` viser bare antall deltakelser. `From<TiltakshistorikkV1Response>` lager hendelsen.
 - `src/model/dao/tiltak_deltakelse.rs`: `TiltakDeltakelseRow`, `select_by_periode_id`, `erstatt(periode_id, rader)` (DELETE og så INSERT med `UNNEST`) og `count`.
 - `src/logic/batch/endring.rs`: `skal_endres(lagret, historikk)` sammenligner mengdene med `HashSet` (rød sone, skrevet av utvikleren). Enkeltrader lages med `From<&Deltakelse> for TiltakDeltakelseRow` i `tiltak_deltakelse.rs`.
@@ -381,6 +406,7 @@ Navn følger prefikset i kildekoden (`paw_tiltak_kafka_adapter_`). I tillegg kom
 - `replicas.max: 1` i dev. Samtidighet mellom instanser testes med testcontainers.
 - Ingen CPU-limits. Mål minnebruken og juster fra 32Mi.
 - Scope via `NAIS_CLUSTER_NAME` i klientconfig (se Config). Inbound-regler hos key-gen og Mulighetsrommet er lagt inn i dev.
+- `filesFrom` monterer secret `dev-paw-tiltak-kafka-adapter` med signeringsnøkkelen på `/var/run/secrets/kafka-signing`.
 - Vurder DB-audit-logging fordi tabellen lagrer fnr. Ikke konfigurert i `nais-dev.yaml` ennå. Eksisterende audit-logging skal ikke slås av.
 
 ## 🔴 Rød sone: forstå dette grundig
@@ -392,10 +418,11 @@ Navn følger prefikset i kildekoden (`paw_tiltak_kafka_adapter_`). I tillegg kom
 - Tombstone i konsumenten ved periodeslutt
 - `skal_endres`, som avgjør hva som sendes
 - Kvoten i batchløkken (todo 12), som styrer lasten mot Mulighetsrommet. Implementert av assistenten, utvikleren reviewer.
+- Signering (todo 13): at `SignedProducer` alltid signerer sist, sjekken av nøkkelen mot katalogen ved oppstart og fail closed ved signeringsfeil. Implementert av assistenten etter eksplisitt beskjed, utvikleren reviewer.
 
 Assistenten implementerte SQL for samtidighet og avbruddslogikken. Utvikleren reviewer. I todo 11 skrev utvikleren `skal_endres`. Assistenten implementerte låsen i `periode_avsluttet` og transaksjonen i `synk_arbeidssoeker` etter eksplisitt beskjed. Utvikleren reviewer.
 
-Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerplate.
+Grønn sone: domenemodell, klient, migrasjoner, Nais, config, metrikk-boilerplate, `RecordInterceptor`-traiten og timestamp/traceparent-interceptorene.
 
 ## Teststrategi
 
@@ -419,6 +446,7 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
 - `TestProducer` sletter bare ulåste perioder (`FOR UPDATE SKIP LOCKED`). En DELETE som venter på raden jobben har låst, gir vranglås mellom Rust og Postgres, og testen henger.
 - Kontrollrader (`tests/model/tiltak_deltakelse_dao.rs`): `erstatt` og `select` rundtur, `erstatt` med tom liste sletter, og CASCADE når arbeidssøkeren slettes.
 - Kafka (enhetstester): `kafka_key` er 8 byte big-endian, payload har `historikk`, `Debug` viser ikke innhold, og `producer_config` fjerner konsumentinnstillinger.
+- Signering (`lib/paw_kafka`): interceptorer i rekkefølge, timestamp og traceparent overskrives ikke, `SignedProducer` gir records som `RecordVerifier` godtar (med og uten traceparent, tombstone, egne interceptorer), endring etter signering gir `SignatureMismatch`, og uten timestamp sendes ingenting (`tests/signed_producer.rs`). Signeren avviser nøkkel som ikke matcher, ukjent eller tilbakekalt key-id, feil miljø og manglende secret (`signer.rs`). I appen: `create_record_signer` feiler uten secret og med ukjent miljø.
 - `skal_endres` (`src/logic/batch/endring.rs`): enhetstester for mengdesammenligningen.
 - Del aldri en statisk `PgPool` mellom flere `#[tokio::test]`.
 
@@ -450,6 +478,7 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
     3. 🔴 Kvote i `prosesser_ventende`: regn ut kvoten fra antall rader, claim `min(batch_size, rest)` og `BatchOutcome::KvoteBrukt`. Tester: kvoten stopper løkken, resten står i `VENTER` med urørt `antall_feil`, eldste `sist_kjoert` tas først, og kvoten er minst `batch_size`. Utført av assistenten etter eksplisitt beskjed, utvikleren reviewer.
     4. Metrikker for varighet og kvote per kjøring (kølengde finnes i `status_venter`), og `kvote` i `BatchResult` og sluttloggen: utført.
     5. Oppdater denne fila: utført.
+13. `signering`: utført (se «Signering»). Commits: nøkler i katalogen, `RecordInterceptor` og `InterceptingProducer`, 🔴 `SignedProducer` og sjekk av signeren, 🔴 signering i adapteren, oppdatering av denne fila.
 
 ## Åpne punkter
 
@@ -459,4 +488,6 @@ Grønn sone: domenemodell, klient, migrasjoner, Nais, config og metrikk-boilerpl
 - `isReady` mangler sjekk av database og konsument (se Nais).
 - Konsumenttester for Avro-flyten mangler (se Teststrategi).
 - Todo 12: mål varighet per kjøring og kølengde i prod før samtidighet eller flere replicas vurderes.
+- Signering i prod: opprett secret med `prod-paw-tiltak-kafka-adapter-ecdsa-v1` og `filesFrom` i prod-manifestet. Lag plan for rotasjon (ny key-id, `revoked_key!` for den gamle).
+- Signering: sjekk i topic-definisjonen at topicet bruker CreateTime. Med LogAppendTime feiler alle signaturer uten at noe stopper. Kjør `RecordVerifier` mot topicet i dev før prod.
 - Dette er en betaversjon. Sikkerhetsgjennomgangen er utsatt og gjøres før prod.

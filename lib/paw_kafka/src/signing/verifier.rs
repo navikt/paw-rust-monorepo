@@ -174,7 +174,7 @@ mod tests {
     fn embedded_keys_load_into_verifier() {
         let keys = get_embedded_keys();
         let verifier = RecordVerifier::from_embedded_keys().unwrap();
-        assert_eq!(verifier.keys.len(), 17);
+        assert_eq!(verifier.keys.len(), 19);
         assert!(keys.iter().all(|key| verifier.keys.contains_key(key.id())));
     }
 }

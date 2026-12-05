@@ -12,7 +12,7 @@ mod warning;
 mod wire;
 
 pub use key_catalog_tools::PublicKey;
-pub use signer::{RecordSigner, strip_signing_headers};
+pub use signer::{RecordSigner, SigningEnvironment, strip_signing_headers};
 pub use verifier::{RecordVerifier, ValidSignature};
 
 pub const SIGNATURE_HEADER: &str = "x-paw-signature";
@@ -41,6 +41,32 @@ pub enum KeyError {
     IO(#[from] std::io::Error),
     #[error("duplicate key id: {key_id}")]
     DuplicateKeyId { key_id: &'static str },
+}
+
+/// Startup errors for the signer. Messages contain key ids and file names, never key material.
+#[derive(Debug, Error)]
+pub enum SignerSetupError {
+    #[error("failed to read signing secret file {file}")]
+    ReadSecret {
+        file: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("invalid signing key: {0}")]
+    Key(#[from] KeyError),
+    #[error("unknown signing environment: {value}")]
+    UnknownEnvironment { value: String },
+    #[error("signing key id {key_id} is not allowed in environment {environment:?}")]
+    WrongEnvironment {
+        key_id: String,
+        environment: SigningEnvironment,
+    },
+    #[error("signing key id {key_id} is not in the key catalog")]
+    NotInCatalog { key_id: String },
+    #[error("signing key id {key_id} is revoked in the key catalog")]
+    NotActive { key_id: String },
+    #[error("private signing key does not match the public key registered for {key_id}")]
+    KeyMismatch { key_id: String },
 }
 
 #[derive(Debug, Error)]

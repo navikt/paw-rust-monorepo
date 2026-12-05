@@ -6,9 +6,9 @@ paw_arbeidsmarkedstiltak_topic = "paw.arbeidsmarkedstiltak-beta-v1"
 
 [synk]
 aktivert = "${BATCH_AKTIVERT:-false}"
-task_interval = "${BATCH_TASK_INTERVAL}"
-synk_interval = "${BATCH_SYNK_INTERVAL}"
-batch_min_size = "${BATCH_MIN_SIZE}"
+task_interval = "${BATCH_TASK_INTERVAL:-PT15M}"
+synk_interval = "${BATCH_SYNK_INTERVAL:-PT6H}"
+batch_min_size = "${BATCH_MIN_SIZE:-1000}"
 batch_size_factor = 1.2
 batch_grace_time = "PT0S"
 request_grace_time = "PT0S"

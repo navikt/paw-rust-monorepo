@@ -114,3 +114,4 @@ serde_yaml = "0.9"
 jsonschema = "0.61"
 dtor = "1.0"
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
+zeroize = "1"

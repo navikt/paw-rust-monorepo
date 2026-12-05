@@ -19,8 +19,9 @@ use tiltak_kafka_adapter::api::build_router;
 use tiltak_kafka_adapter::config::{
     HTTP_TIMEOUT, read_app_config, read_auth_config, read_database_config, read_kafka_config,
     read_mulighetsrommet_client_config, read_otel_tracing_config, read_paw_key_gen_client_config,
-    read_token_client_config,
+    read_signing_config, read_token_client_config,
 };
+use tiltak_kafka_adapter::kafka::factory::create_record_signer;
 use tiltak_kafka_adapter::kafka::producer::KafkaHendelseProducer;
 use tiltak_kafka_adapter::kafka::task::kafka_consumer_task;
 use tiltak_kafka_adapter::logic::batch::task::tiltak_synk_task;
@@ -43,6 +44,7 @@ async fn main() -> anyhow::Result<()> {
     let token_client_config = read_token_client_config()?;
     let key_gen_client_config = read_paw_key_gen_client_config()?;
     let mulighetsrommet_client_config = read_mulighetsrommet_client_config()?;
+    let signing_config = read_signing_config()?;
 
     let http_client = Client::builder().timeout(HTTP_TIMEOUT).build()?;
 
@@ -52,6 +54,8 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
 
     setup_otel(otel_tracing_config)?;
+
+    let record_signer = create_record_signer(&signing_config)?;
 
     let pg_pool = init_db(&database_config).await?;
 
@@ -66,6 +70,7 @@ async fn main() -> anyhow::Result<()> {
         &kafka_config,
         app_config.kafka.paw_arbeidsmarkedstiltak_topic.to_string(),
         app_config.synk.publiser_timeout,
+        record_signer,
     )?;
     let consumer = Arc::new(
         create_kafka_consumer(

@@ -20,11 +20,11 @@ async fn test_send_messages() -> anyhow::Result<()> {
     let data = TestData::gen_test_data();
     let producer = TestKafkaProducer::new()?;
 
-    //producer.send_start_perioder(&data).await?;
+    producer.send_start_perioder(&data).await?;
     //
     //tokio::time::sleep(Duration::from_millis(100)).await;
     //
-    producer.send_avslutt_perioder(&data).await?;
+    //producer.send_avslutt_perioder(&data).await?;
     //
 
     Ok(())

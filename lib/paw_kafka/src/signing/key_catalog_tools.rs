@@ -37,9 +37,8 @@ impl PublicKey {
     }
 
     pub fn verify(&self, payload: &[u8], signature: &[u8]) -> Result<(), VerificationError> {
-        let signature =
-            Signature::from_der(signature)
-                .map_err(|_| VerificationError::MalformedSignature { key_id: self.id() })?;
+        let signature = Signature::from_der(signature)
+            .map_err(|_| VerificationError::MalformedSignature { key_id: self.id() })?;
         self.encoded()
             .verify(payload, &signature)
             .map_err(|_| VerificationError::SignatureMismatch { key_id: self.id() })
@@ -132,7 +131,7 @@ mod tests {
             .collect();
         let keys = get_embedded_keys();
         let ids: HashSet<_> = keys.iter().map(PublicKey::id).collect();
-        assert_eq!(keys.len(), 17);
+        assert_eq!(keys.len(), 19);
         assert_eq!(ids.len(), keys.len());
         assert!(
             keys.iter()

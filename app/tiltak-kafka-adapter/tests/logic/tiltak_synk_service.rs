@@ -4,8 +4,8 @@ use crate::support::test_data::{
     TestData, count_tiltak_synk_by_status, finn_tiltak_synk_by_periode_id, for_timer_siden,
     init_pool, opprett_arbeidssoeker, opprett_komplett, opprett_komplett_batch,
 };
-use std::ops::ControlFlow;
 use serde_env_field::EnvField;
+use std::ops::ControlFlow;
 use tiltak_kafka_adapter::logic::batch::process::BatchOutcome;
 use tiltak_kafka_adapter::logic::service::tiltak_synk::{Gjenoppretting, TiltakSynkService};
 use tiltak_kafka_adapter::model::dao::tiltak_synk;

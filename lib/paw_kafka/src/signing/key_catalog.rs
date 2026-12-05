@@ -23,6 +23,7 @@ fn embedded_keys() -> Result<Vec<PublicKey>, KeyError> {
         active_key!("dev-paw-egenvurdering-api-ecdsa-v1")?,
         active_key!("dev-paw-event-processor-ecdsa-v1")?,
         active_key!("dev-paw-profilering-ecdsa-v1")?,
+        active_key!("dev-paw-tiltak-kafka-adapter-ecdsa-v1")?,
         active_key!("paw-api-inngang-kafka-signing-key")?,
         active_key!("paw-api-inngang-kafka-signing-key-v2")?,
         active_key!("prod-paw-api-bekreftelse-ecdsa-v1")?,
@@ -33,6 +34,7 @@ fn embedded_keys() -> Result<Vec<PublicKey>, KeyError> {
         active_key!("prod-paw-egenvurdering-api-ecdsa-v1")?,
         active_key!("prod-paw-event-processor-ecdsa-v1")?,
         active_key!("prod-paw-profilering-ecdsa-v1")?,
+        active_key!("prod-paw-tiltak-kafka-adapter-ecdsa-v1")?,
     ])
 }
 

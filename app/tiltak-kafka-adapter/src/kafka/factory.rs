@@ -1,7 +1,19 @@
+use crate::config::SigningConfig;
 use paw_kafka::kafka_config::KafkaConfig;
+use paw_kafka::signing::{RecordSigner, SigningEnvironment};
 use rdkafka::ClientConfig;
 use rdkafka::producer::FutureProducer;
+use std::path::Path;
 use std::time::Duration;
+
+/// Fails unless the key id is allowed in the environment and matches the key catalog.
+pub fn create_record_signer(config: &SigningConfig) -> anyhow::Result<RecordSigner> {
+    let env: SigningEnvironment = config.env.parse()?;
+    let signer =
+        RecordSigner::from_secret_dir_checked(Path::new(config.secret_dir.as_str()), env)?;
+    tracing::info!(signing_key_id = signer.key_id(), "Signerer Kafka-meldinger");
+    Ok(signer)
+}
 
 pub fn create_kafka_producer(
     kafka_config: &KafkaConfig,
@@ -67,6 +79,24 @@ mod tests {
         assert_eq!(config.get("enable.idempotence"), Some("true"));
         assert_eq!(config.get("message.timeout.ms"), Some("10000"));
         assert_eq!(config.get("compression.type"), Some("lz4"));
+    }
+
+    #[test]
+    fn signer_feiler_uten_secret() {
+        let config = SigningConfig {
+            secret_dir: "/finnes/ikke".to_string().into(),
+            env: "dev-gcp".to_string().into(),
+        };
+        assert!(create_record_signer(&config).is_err());
+    }
+
+    #[test]
+    fn signer_feiler_med_ukjent_miljoe() {
+        let config = SigningConfig {
+            secret_dir: "/finnes/ikke".to_string().into(),
+            env: "ukjent".to_string().into(),
+        };
+        assert!(create_record_signer(&config).is_err());
     }
 
     #[test]
