@@ -15,13 +15,16 @@ use tokio::sync::mpsc;
 
 use crate::{
     ViewerState, html as vis,
-    kafka_les::{Filter, Hendelse, Partisjonsvalg, Søk, start_sok, unike_topics},
+    kafka_les::{
+        Filter, Hendelse, Partisjonsvalg, Startpunkt, Søk, hent_offsets, start_sok, unike_topics,
+    },
 };
 
 pub fn routes(state: ViewerState) -> Router {
     Router::new()
         .route("/", get(forside).post(skjema))
         .route("/sok", post(søk))
+        .route("/offset", post(vis_offset))
         .route("/trace", get(trace_lenke))
         .route("/tema", post(lagre_tema))
         .route("/static/app.css", get(css))
@@ -29,16 +32,41 @@ pub fn routes(state: ViewerState) -> Router {
         .with_state(state)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Offsetkolonne {
+    #[default]
+    Vis,
+    Skjult,
+}
+
+impl Offsetkolonne {
+    pub fn query(self) -> &'static str {
+        match self {
+            Self::Vis => "",
+            Self::Skjult => "?offsets=skjult",
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Visningsparam {
+    #[serde(default)]
+    offsets: Offsetkolonne,
+}
+
 #[derive(Clone, Debug)]
 pub struct Søkeparam {
     pub topics: Vec<String>,
     pub partisjon: String,
     pub partisjon_modus: String,
+    pub startpunkt: String,
     pub fra_offset: String,
     pub maks_treff: String,
     pub modus: String,
     pub trace_id: String,
     pub regex: String,
+    pub offsetkolonne: Offsetkolonne,
 }
 
 impl Default for Søkeparam {
@@ -47,11 +75,13 @@ impl Default for Søkeparam {
             topics: Vec::new(),
             partisjon: "0".into(),
             partisjon_modus: "en".into(),
+            startpunkt: "offset".into(),
             fra_offset: "0".into(),
             maks_treff: "100".into(),
             modus: "antall".into(),
             trace_id: String::new(),
             regex: String::new(),
+            offsetkolonne: Offsetkolonne::Vis,
         }
     }
 }
@@ -64,6 +94,7 @@ impl Søkeparam {
                 "topic" => param.topics.push(verdi),
                 "partisjon" => param.partisjon = verdi,
                 "partisjon_modus" => param.partisjon_modus = verdi,
+                "startpunkt" => param.startpunkt = verdi,
                 "fra_offset" => param.fra_offset = verdi,
                 "maks_treff" => param.maks_treff = verdi,
                 "modus" => param.modus = verdi,
@@ -76,21 +107,27 @@ impl Søkeparam {
     }
 }
 
-async fn forside(State(state): State<ViewerState>, headers: HeaderMap) -> Html<String> {
-    Html(vis::side(
-        &state.gyldige_topics,
-        &Søkeparam::default(),
-        tema(&headers),
-    ))
+async fn forside(
+    State(state): State<ViewerState>,
+    Query(visning): Query<Visningsparam>,
+    headers: HeaderMap,
+) -> Html<String> {
+    let param = Søkeparam {
+        offsetkolonne: visning.offsets,
+        ..Søkeparam::default()
+    };
+    Html(vis::side(&state.gyldige_topics, &param, tema(&headers)))
 }
 
 /// Viser skjemaet med innsendte verdier uten å søke. Brukes av «Avbryt».
 async fn skjema(
     State(state): State<ViewerState>,
+    Query(visning): Query<Visningsparam>,
     headers: HeaderMap,
     body: String,
 ) -> Result<Html<String>, StatusCode> {
-    let param = normaliser_partisjon(Søkeparam::fra_skjema(&body)?)?;
+    let mut param = normaliser_partisjon(Søkeparam::fra_skjema(&body)?)?;
+    param.offsetkolonne = visning.offsets;
     Ok(Html(vis::side(
         &state.gyldige_topics,
         &param,
@@ -118,10 +155,25 @@ fn sjekk_trace_id(trace_id: &str) -> Result<(), StatusCode> {
     .ok_or(StatusCode::BAD_REQUEST)
 }
 
-fn sjekk_tall(partisjon: i32, fra_offset: i64, maks_treff: usize) -> Result<(), StatusCode> {
-    (partisjon >= 0 && fra_offset >= 0 && maks_treff > 0)
+fn sjekk_tall(partisjon: i32, maks_treff: usize) -> Result<(), StatusCode> {
+    (partisjon >= 0 && maks_treff > 0)
         .then_some(())
         .ok_or(StatusCode::BAD_REQUEST)
+}
+
+fn startpunkt(param: &Søkeparam, maks_treff: usize) -> Result<Startpunkt, StatusCode> {
+    match param.startpunkt.as_str() {
+        "offset" => {
+            let fra_offset: i64 = tall(&param.fra_offset)?;
+            (fra_offset >= 0)
+                .then_some(Startpunkt::Offset(fra_offset))
+                .ok_or(StatusCode::BAD_REQUEST)
+        }
+        "slutten" => u64::try_from(maks_treff)
+            .map(Startpunkt::Slutten)
+            .map_err(|_| StatusCode::BAD_REQUEST),
+        _ => Err(StatusCode::BAD_REQUEST),
+    }
 }
 
 fn partisjonsvalg(param: &Søkeparam) -> Result<Partisjonsvalg, StatusCode> {
@@ -178,10 +230,49 @@ fn tall<T: std::str::FromStr>(verdi: &str) -> Result<T, StatusCode> {
 
 async fn søk(
     State(state): State<ViewerState>,
+    Query(visning): Query<Visningsparam>,
     headers: HeaderMap,
     body: String,
 ) -> Result<Response, StatusCode> {
-    kjør_søk(state, &headers, Søkeparam::fra_skjema(&body)?)
+    let mut param = Søkeparam::fra_skjema(&body)?;
+    param.offsetkolonne = visning.offsets;
+    kjør_søk(state, &headers, param).await
+}
+
+const OFFSET_VARSEL: &str = "Velg minst ett topic for å vise offset.";
+
+async fn vis_offset(
+    State(state): State<ViewerState>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<Html<String>, StatusCode> {
+    let mut param = normaliser_partisjon(Søkeparam::fra_skjema(&body)?)?;
+    for topic in &param.topics {
+        sjekk_topic(&state.gyldige_topics, topic)?;
+    }
+    param.topics = unike_topics(param.topics);
+    if param.topics.is_empty() {
+        return Ok(Html(vis::side_med_varsel(
+            &state.gyldige_topics,
+            &param,
+            tema(&headers),
+            Some(OFFSET_VARSEL),
+            None,
+        )));
+    }
+    let offsets = hent_offsets(
+        param.topics.clone(),
+        state.kafka_config.clone(),
+        state.semaphore.clone(),
+    )
+    .await;
+    Ok(Html(vis::side_med_varsel(
+        &state.gyldige_topics,
+        &param,
+        tema(&headers),
+        None,
+        Some(&offsets),
+    )))
 }
 
 const TRACE_VARSEL: &str = "Søket startet ikke automatisk fordi lenken kom fra et annet nettsted \
@@ -199,13 +290,14 @@ async fn trace_lenke(
 ) -> Result<Response, StatusCode> {
     let param = trace_param(query.as_deref().unwrap_or_default(), &state.gyldige_topics)?;
     if kan_starte_automatisk(&headers) {
-        return kjør_søk(state, &headers, param);
+        return kjør_søk(state, &headers, param).await;
     }
     Ok(Html(vis::side_med_varsel(
         &state.gyldige_topics,
         &param,
         tema(&headers),
         Some(TRACE_VARSEL),
+        None,
     ))
     .into_response())
 }
@@ -247,20 +339,16 @@ fn kan_starte_automatisk(headers: &HeaderMap) -> bool {
     )
 }
 
-fn kjør_søk(
+async fn kjør_søk(
     state: ViewerState,
     headers: &HeaderMap,
     param: Søkeparam,
 ) -> Result<Response, StatusCode> {
     let param = normaliser_partisjon(param)?;
     let partisjon = partisjonsvalg(&param)?;
-    let fra_offset: i64 = tall(&param.fra_offset)?;
     let maks_treff: usize = tall(&param.maks_treff)?;
-    sjekk_tall(
-        partisjon.as_partisjon().unwrap_or(0),
-        fra_offset,
-        maks_treff,
-    )?;
+    sjekk_tall(partisjon.as_partisjon().unwrap_or(0), maks_treff)?;
+    let startpunkt = startpunkt(&param, maks_treff)?;
     if param.topics.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -278,14 +366,30 @@ fn kjør_søk(
     };
     let mut param = param;
     param.topics = unike_topics(param.topics);
-    let prefix = vis::side_start(&state.gyldige_topics, &param, tema(headers));
+    let offsets = match param.offsetkolonne {
+        Offsetkolonne::Vis => Some(
+            hent_offsets(
+                param.topics.clone(),
+                state.kafka_config.clone(),
+                state.semaphore.clone(),
+            )
+            .await,
+        ),
+        Offsetkolonne::Skjult => None,
+    };
+    let prefix = vis::side_start(
+        &state.gyldige_topics,
+        &param,
+        tema(headers),
+        offsets.as_deref(),
+    );
     let (tx, rx) = mpsc::channel(24);
     let start = Instant::now();
     let topics = param.topics.clone();
     let sok = Søk {
         topics: param.topics,
         partisjon,
-        fra_offset,
+        startpunkt,
         maks_treff,
         filter,
     };
@@ -332,13 +436,7 @@ fn kjør_søk(
             };
             let navn = topics.get(indeks).map_or("", String::as_str);
             if tx
-                .send(vis::status(
-                    status_indeks,
-                    navn,
-                    partisjon,
-                    fra_offset,
-                    hendelse,
-                ))
+                .send(vis::status(status_indeks, navn, partisjon, hendelse))
                 .await
                 .is_err()
             {
@@ -471,6 +569,7 @@ mod tests {
         assert_eq!(param.partisjon_modus, "en");
         assert_eq!(param.partisjon, "2");
         assert_eq!(partisjonsvalg(&param).unwrap(), Partisjonsvalg::En(2));
+        assert_eq!(param.startpunkt, "offset");
         assert_eq!(param.fra_offset, "0");
         assert_eq!(param.maks_treff, "100");
     }
@@ -617,6 +716,7 @@ mod tests {
         assert_eq!(param.trace_id, "abc 123");
         assert_eq!(param.partisjon, "0");
         assert_eq!(param.partisjon_modus, "en");
+        assert_eq!(param.startpunkt, "offset");
         assert_eq!(param.fra_offset, "0");
         assert_eq!(param.maks_treff, "100");
         assert_eq!(param.modus, "antall");
@@ -662,6 +762,54 @@ mod tests {
     }
 
     #[test]
+    fn leser_startpunkt_og_bruker_maks_treff_fra_slutten() {
+        let fra_offset = Søkeparam::fra_skjema("startpunkt=offset&fra_offset=12").unwrap();
+        assert_eq!(startpunkt(&fra_offset, 5), Ok(Startpunkt::Offset(12)));
+
+        let slutten = Søkeparam::fra_skjema("startpunkt=slutten&fra_offset=").unwrap();
+        assert_eq!(slutten.startpunkt, "slutten");
+        assert_eq!(startpunkt(&slutten, 5), Ok(Startpunkt::Slutten(5)));
+
+        for ugyldig in [
+            "startpunkt=ukjent",
+            "startpunkt=offset&fra_offset=-1",
+            "startpunkt=offset&fra_offset=abc",
+        ] {
+            let param = Søkeparam::fra_skjema(ugyldig).unwrap();
+            assert_eq!(startpunkt(&param, 5), Err(StatusCode::BAD_REQUEST));
+        }
+    }
+
+    #[test]
+    fn leser_offsetkolonne_fra_query_og_avviser_ukjent_verdi() {
+        let les = |uri: &str| {
+            Query::<Visningsparam>::try_from_uri(&uri.parse().unwrap()).map(|q| q.0.offsets)
+        };
+        assert_eq!(les("/").unwrap(), Offsetkolonne::Vis);
+        assert_eq!(les("/?offsets=vis").unwrap(), Offsetkolonne::Vis);
+        assert_eq!(les("/?offsets=skjult").unwrap(), Offsetkolonne::Skjult);
+        assert!(les("/?offsets=ukjent").is_err());
+    }
+
+    #[tokio::test]
+    async fn temabytte_beholder_skjult_offsetkolonne() {
+        let response = lagre_tema(
+            Query(Visningsparam {
+                offsets: Offsetkolonne::Skjult,
+            }),
+            Ok(Form(TemaSkjema {
+                tema: vis::Tema::Lys,
+            })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            response.headers().get(header::LOCATION).unwrap(),
+            "/?offsets=skjult"
+        );
+    }
+
+    #[test]
     fn summerer_skannede_meldinger_fra_feilede_partisjoner() {
         let event = Hendelse::Feil {
             indeks: 0,
@@ -684,6 +832,7 @@ struct TemaSkjema {
 }
 
 async fn lagre_tema(
+    Query(visning): Query<Visningsparam>,
     skjema: Result<Form<TemaSkjema>, axum::extract::rejection::FormRejection>,
 ) -> Result<Response, StatusCode> {
     let Form(TemaSkjema { tema }) = skjema.map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -693,7 +842,7 @@ async fn lagre_tema(
     );
     Response::builder()
         .status(StatusCode::SEE_OTHER)
-        .header(header::LOCATION, "/")
+        .header(header::LOCATION, format!("/{}", visning.offsets.query()))
         .header(header::SET_COOKIE, cookie)
         .body(Body::empty())
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)

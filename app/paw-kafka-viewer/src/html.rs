@@ -1,7 +1,7 @@
 use maud::{DOCTYPE, Markup, html};
 
-use crate::kafka_les::{Header, Hendelse, RåRecord};
-use crate::web::Søkeparam;
+use crate::kafka_les::{Header, Hendelse, RåRecord, TopicOffsets};
+use crate::web::{Offsetkolonne, Søkeparam};
 
 pub const CSS: &str = r#"
 :root { color-scheme: light dark; }
@@ -44,6 +44,9 @@ form, .treff { border: 1px solid var(--kantlinje); border-radius: .3rem; padding
 .regex-eksempler pre { margin: .5rem 0 1rem; padding: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .regex-eksempler .regex-uttrykk { border-left: .25rem solid var(--aktiv); font-size: 1.1rem; }
 .sok:has(select[name="partisjon_modus"] option[value="alle"]:checked) .felt-partisjon { display: none; }
+.slutten-info { display: none; max-width: 52rem; margin: .25rem 0; color: var(--dempet); }
+.sok:has(input[name="startpunkt"][value="slutten"]:checked) .felt-offset { display: none; }
+.sok:has(input[name="startpunkt"][value="slutten"]:checked) .slutten-info { display: block; }
 label { display: inline-block; margin: .4rem 1rem .4rem 0; }
 input, select, button { font: inherit; padding: .3rem; }
 pre { overflow: auto; padding: 1rem; background: var(--flate); }
@@ -64,6 +67,22 @@ summary code { color: var(--dempet); }
 .topic { font-weight: bold; }
 table { border-collapse: collapse; }
 th, td { padding: .25rem .75rem; border: 1px solid var(--kantlinje); text-align: left; }
+.oppsett { display: grid; grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr); grid-template-rows: auto 1fr; column-gap: 1.5rem; }
+.oppsett > form.sok { grid-column: 1; grid-row: 1; }
+.oppsett > main { grid-column: 1; grid-row: 2; min-width: 0; }
+.oppsett > .offsets { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+.offsets { border: 1px solid var(--kantlinje); border-radius: .3rem; padding: 0 1rem; margin: 1rem 0; }
+.offsets-topp { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.offsets h2 { font-size: 1.1rem; }
+.oppsett.uten-offsets { grid-template-columns: minmax(0, 1fr); }
+.offsets table { width: 100%; margin: .5rem 0 1rem; font-variant-numeric: tabular-nums; }
+.offsets caption { text-align: left; font-weight: bold; overflow-wrap: anywhere; }
+.offsets td { text-align: right; }
+.offsets .forklaring { color: var(--dempet); font-size: .875rem; }
+@media (max-width: 60rem) {
+    .oppsett { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    .oppsett > form.sok, .oppsett > main, .oppsett > .offsets { grid-column: 1; grid-row: auto; }
+}
 "#;
 
 /// Fargetema. `Auto` følger nettleseren.
@@ -106,9 +125,9 @@ impl Tema {
     }
 }
 
-fn temavelger(valgt: Tema) -> Markup {
+fn temavelger(valgt: Tema, offsetkolonne: Offsetkolonne) -> Markup {
     html! {
-        form.tema method="post" action="/tema" {
+        form.tema method="post" action=(format!("/tema{}", offsetkolonne.query())) {
             fieldset {
                 legend { "Tema" }
                 @for tema in Tema::ALLE {
@@ -227,7 +246,7 @@ if (topicvalg) {
 "#;
 
 pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
-    side_med_varsel(topics, p, tema, None)
+    side_med_varsel(topics, p, tema, None, None)
 }
 
 pub fn side_med_varsel(
@@ -235,6 +254,7 @@ pub fn side_med_varsel(
     p: &Søkeparam,
     tema: Tema,
     varsel: Option<&str>,
+    offsets: Option<&[TopicOffsets]>,
 ) -> String {
     html! {
         (DOCTYPE)
@@ -247,71 +267,145 @@ pub fn side_med_varsel(
                 script src="/static/tema.js" defer {}
             }
             body {
-                (temavelger(tema))
+                (temavelger(tema, p.offsetkolonne))
                 h1 { "Kafka-viewer" }
                 @if let Some(varsel) = varsel {
                     p.varsel role="status" { (varsel) }
                 }
-                form.sok method="post" action="/sok" {
-                    fieldset.topic-felt {
-                        legend { "Topics" }
-                        div.topic-valg {
-                            @for option in topics {
-                                label {
-                                    input type="checkbox" name="topic" value=(option) checked[p.topics.contains(option)];
-                                    span { (option) }
+                div.oppsett.uten-offsets[p.offsetkolonne == Offsetkolonne::Skjult] {
+                    form.sok id="sok-skjema" method="post" action=(format!("/sok{}", p.offsetkolonne.query())) {
+                        fieldset.topic-felt {
+                            legend { "Topics" }
+                            div.topic-valg {
+                                @for option in topics {
+                                    label {
+                                        input type="checkbox" name="topic" value=(option) checked[p.topics.contains(option)];
+                                        span { (option) }
+                                    }
                                 }
                             }
                         }
-                    }
-                    label {
-                        "Partisjoner "
-                        select name="partisjon_modus" {
-                            option value="en" selected[p.partisjon_modus == "en"] { "Én partisjon" }
-                            option value="alle" selected[p.partisjon_modus == "alle"] { "Alle partisjoner" }
-                        }
-                    }
-                    label.felt-partisjon {
-                        "Partisjonsnummer "
-                        input name="partisjon" type="number" min="0" value=(p.partisjon);
-                        " Brukes bare ved søk i én partisjon."
-                    }
-                    label { "Fra offset " input name="fra_offset" type="number" min="0" value=(p.fra_offset) required; }
-                    label { "Maks treff per topic " input name="maks_treff" type="number" min="1" value=(p.maks_treff) required; }
-                    fieldset.modus {
-                        legend { "Modus" }
-                        @for (verdi, navn) in MODUSER {
-                            label {
-                                input type="radio" name="modus" value=(verdi) checked[p.modus == verdi];
-                                " " (navn)
+                        label {
+                            "Partisjoner "
+                            select name="partisjon_modus" {
+                                option value="en" selected[p.partisjon_modus == "en"] { "Én partisjon" }
+                                option value="alle" selected[p.partisjon_modus == "alle"] { "Alle partisjoner" }
                             }
                         }
+                        label.felt-partisjon {
+                            "Partisjonsnummer "
+                            input name="partisjon" type="number" min="0" value=(p.partisjon);
+                            " Brukes bare ved søk i én partisjon."
+                        }
+                        fieldset.startpunkt {
+                            legend { "Startpunkt" }
+                            label {
+                                input type="radio" name="startpunkt" value="offset" checked[p.startpunkt == "offset"];
+                                " Fra offset"
+                            }
+                            label {
+                                input type="radio" name="startpunkt" value="slutten" checked[p.startpunkt == "slutten"];
+                                " Fra slutten"
+                            }
+                            label.felt-offset { "Offset " input name="fra_offset" type="number" min="0" value=(p.fra_offset) required; }
+                            p.slutten-info {
+                                "Leser de siste offsetene i hver partisjon, like mange som «Maks treff per topic». "
+                                "Compacted topics har hull i offsetene og kan gi færre meldinger."
+                            }
+                        }
+                        label { "Maks treff per topic " input name="maks_treff" type="number" min="1" value=(p.maks_treff) required; }
+                        fieldset.modus {
+                            legend { "Modus" }
+                            @for (verdi, navn) in MODUSER {
+                                label {
+                                    input type="radio" name="modus" value=(verdi) checked[p.modus == verdi];
+                                    " " (navn)
+                                }
+                            }
+                        }
+                        label.felt-trace { "Trace-id " input name="trace_id" pattern="[0-9a-f]{32}" size="34" value=(p.trace_id); }
+                        label.felt-regex { "Regex " input name="regex" maxlength="1000" size="40" value=(p.regex); }
+                        p.regex-info {
+                            "Søket kjøres før formatering for visning. Avro-objekter søkes som kompakt JSON, "
+                            "mens tekstmeldinger søkes slik de er mottatt. Bare treff formateres. "
+                            "Ikke baser uttrykket på innrykk eller linjeskift i resultatvisningen."
+                        }
+                        (regex_hjelp())
+                        button type="submit" { "Søk" }
+                        " "
+                        button type="submit" formaction="/offset" formnovalidate { "Vis offset" }
+                        " "
+                        button type="submit" formaction=(format!("/{}", p.offsetkolonne.query())) formnovalidate { "Avbryt" }
                     }
-                    label.felt-trace { "Trace-id " input name="trace_id" pattern="[0-9a-f]{32}" size="34" value=(p.trace_id); }
-                    label.felt-regex { "Regex " input name="regex" maxlength="1000" size="40" value=(p.regex); }
-                    p.regex-info {
-                        "Søket kjøres før formatering for visning. Avro-objekter søkes som kompakt JSON, "
-                        "mens tekstmeldinger søkes slik de er mottatt. Bare treff formateres. "
-                        "Ikke baser uttrykket på innrykk eller linjeskift i resultatvisningen."
+                    @if p.offsetkolonne == Offsetkolonne::Vis {
+                        (offsets_html(offsets))
                     }
-                    (regex_hjelp())
-                    button type="submit" { "Søk" }
-                    " "
-                    button type="submit" formaction="/" formnovalidate { "Avbryt" }
+                    main id="resultater" {}
                 }
-                main id="resultater" {}
             }
         }
     }
     .into_string()
 }
 
-pub fn side_start(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
-    let mut hel = side(topics, p, tema);
+pub fn side_start(
+    topics: &[String],
+    p: &Søkeparam,
+    tema: Tema,
+    offsets: Option<&[TopicOffsets]>,
+) -> String {
+    let mut hel = side_med_varsel(topics, p, tema, None, offsets);
     if hel.ends_with(sideslutt()) {
         hel.truncate(hel.len() - sideslutt().len());
     }
     hel
+}
+
+fn offsets_html(offsets: Option<&[TopicOffsets]>) -> Markup {
+    html! {
+        aside.offsets aria-labelledby="offsets-tittel" {
+            div.offsets-topp {
+                h2 id="offsets-tittel" { "Siste offset" }
+                button type="submit" form="sok-skjema" formaction="/?offsets=skjult" formnovalidate { "Skjul" }
+            }
+            @match offsets {
+                None => p { "Velg topics og trykk «Vis offset»." },
+                Some(offsets) => {
+                    @for topic in offsets {
+                        @match &topic.resultat {
+                            Ok(partisjoner) => table {
+                                caption { (topic.topic) }
+                                thead {
+                                    tr {
+                                        th scope="col" { "Partisjon" }
+                                        th scope="col" { "Low" }
+                                        th scope="col" { "High" }
+                                    }
+                                }
+                                tbody {
+                                    @for p in partisjoner {
+                                        tr {
+                                            td { (p.partisjon) }
+                                            td { (p.low) }
+                                            td { (p.high) }
+                                        }
+                                    }
+                                }
+                            },
+                            Err(årsak) => p {
+                                strong { (topic.topic) }
+                                ": " (årsak.melding())
+                            },
+                        }
+                    }
+                    p.forklaring {
+                        "Low er første tilgjengelige offset. "
+                        "High er neste offset som skrives (siste offset + 1)."
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn record_html(record: &RåRecord) -> Markup {
@@ -420,22 +514,21 @@ pub fn oppsummering(
 }
 
 pub fn sideslutt() -> &'static str {
-    "</main></body></html>"
+    "</main></div></body></html>"
 }
 
 /// Hver fremdrift er et nytt element i strømmen. CSS skjuler alle unntatt det
 /// siste per søk (`.f{indeks}`), så det ser ut som én oppdatert progressbar.
-pub fn status(
-    indeks: usize,
-    topic: &str,
-    partisjon: Option<i32>,
-    fra: i64,
-    hendelse: Hendelse,
-) -> String {
+pub fn status(indeks: usize, topic: &str, partisjon: Option<i32>, hendelse: Hendelse) -> String {
     let (verdi, maks, tekst) = match hendelse {
-        Hendelse::Fremdrift { offset, high, .. } => (
-            (offset - fra).max(0),
-            (high - fra).max(1),
+        Hendelse::Fremdrift {
+            start,
+            offset,
+            high,
+            ..
+        } => (
+            (offset - start).max(0),
+            (high - start).max(1),
             format!("offset {offset} av {high}"),
         ),
         Hendelse::Ferdig { skannet, treff, .. } => (
@@ -468,19 +561,83 @@ pub fn status_css(indeks: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Tema, oppsummering, side, side_start, sideslutt, status, utdrag};
-    use crate::kafka_les::{Feilårsak, Hendelse};
-    use crate::web::Søkeparam;
+    use super::{
+        Tema, offsets_html, oppsummering, side, side_med_varsel, side_start, sideslutt, status,
+        utdrag,
+    };
+    use crate::kafka_les::{Feilårsak, Hendelse, PartisjonOffset, TopicOffsets};
+    use crate::web::{Offsetkolonne, Søkeparam};
 
     #[test]
     fn side_start_sammen_med_sideslutt_gir_hel_side() {
         let topics = vec!["topic".to_string()];
         let param = Søkeparam::default();
-        let start = side_start(&topics, &param, Tema::Auto);
+        let start = side_start(&topics, &param, Tema::Auto, None);
 
         assert_eq!(
             format!("{start}{}", sideslutt()),
             side(&topics, &param, Tema::Auto)
+        );
+    }
+
+    fn offsets() -> Vec<TopicOffsets> {
+        vec![
+            TopicOffsets {
+                topic: "<topic-a>".into(),
+                resultat: Ok(vec![
+                    PartisjonOffset {
+                        partisjon: 0,
+                        low: 3,
+                        high: 17,
+                    },
+                    PartisjonOffset {
+                        partisjon: 1,
+                        low: 0,
+                        high: 42,
+                    },
+                ]),
+            },
+            TopicOffsets {
+                topic: "topic-b".into(),
+                resultat: Err(Feilårsak::Watermarks),
+            },
+        ]
+    }
+
+    #[test]
+    fn offsetvisning_viser_low_og_high_for_alle_partisjoner_og_feil() {
+        let rendered = offsets_html(Some(&offsets())).into_string();
+
+        assert!(rendered.contains("<caption>&lt;topic-a&gt;</caption>"));
+        assert!(!rendered.contains("<topic-a>"));
+        assert!(rendered.contains("<td>0</td><td>3</td><td>17</td>"));
+        assert!(rendered.contains("<td>1</td><td>0</td><td>42</td>"));
+        assert!(rendered.contains("<strong>topic-b</strong>: Kafka-offset kunne ikke hentes"));
+        assert!(!rendered.contains("Antall"));
+    }
+
+    #[test]
+    fn offsetvisning_uten_data_viser_hint() {
+        let rendered = offsets_html(None).into_string();
+
+        assert!(rendered.contains("Velg topics og trykk «Vis offset»."));
+        assert!(!rendered.contains("<table"));
+    }
+
+    #[test]
+    fn offsetvisning_ligger_for_resultatene_i_strommet_start() {
+        let topics = vec!["topic".to_string()];
+        let param = Søkeparam::default();
+        let offsets = offsets();
+        let start = side_start(&topics, &param, Tema::Auto, Some(&offsets));
+
+        let aside = start.find("<aside").expect("aside finnes");
+        let main = start.find("<main").expect("main finnes");
+        assert!(aside < main);
+        assert!(start.contains("</aside>"));
+        assert_eq!(
+            format!("{start}{}", sideslutt()),
+            side_med_varsel(&topics, &param, Tema::Auto, None, Some(&offsets))
         );
     }
 
@@ -508,12 +665,66 @@ mod tests {
             skannet: 0,
             årsak: Feilårsak::Oppstartsfrist,
         };
-        let progress = status(70, "<topic>", Some(3), 0, event);
+        let progress = status(70, "<topic>", Some(3), event);
         assert!(progress.contains("&lt;topic&gt;::3"));
         assert!(progress.contains("href=\"/static/app.css?status_indeks=70\""));
         assert!(!progress.contains("<style"));
         assert!(progress.contains("aria-label=\"Fremdrift for &lt;topic&gt;::3\""));
         assert!(progress.contains("Tidsfristen for Kafka-oppstart utløp"));
+    }
+
+    #[test]
+    fn fremdrift_regnes_fra_partisjonens_startoffset() {
+        let event = Hendelse::Fremdrift {
+            indeks: 0,
+            partisjon: Some(1),
+            status_indeks: 4,
+            start: 100,
+            offset: 150,
+            high: 200,
+        };
+        let progress = status(4, "topic", Some(1), event);
+        assert!(progress.contains("value=\"50\" max=\"100\""));
+        assert!(progress.contains("offset 150 av 200"));
+    }
+
+    #[test]
+    fn bevarer_valgt_startpunkt() {
+        let param = Søkeparam {
+            startpunkt: "slutten".into(),
+            ..Søkeparam::default()
+        };
+        let rendered = side(&[], &param, Tema::Auto);
+        assert!(rendered.contains("value=\"slutten\" checked"));
+        assert!(!rendered.contains("value=\"offset\" checked"));
+
+        let standard = side(&[], &Søkeparam::default(), Tema::Auto);
+        assert!(standard.contains("value=\"offset\" checked"));
+    }
+
+    #[test]
+    fn skjult_offsetkolonne_holdes_i_query_og_vis_offset_apner_den() {
+        let skjult = Søkeparam {
+            offsetkolonne: Offsetkolonne::Skjult,
+            ..Søkeparam::default()
+        };
+        let rendered = side(&[], &skjult, Tema::Auto);
+        assert!(!rendered.contains("<aside"));
+        assert!(rendered.contains("class=\"oppsett uten-offsets\""));
+        assert!(rendered.contains("action=\"/sok?offsets=skjult\""));
+        assert!(rendered.contains("action=\"/tema?offsets=skjult\""));
+        assert!(rendered.contains("formaction=\"/?offsets=skjult\" formnovalidate>Avbryt"));
+        assert!(rendered.contains("formaction=\"/offset\" formnovalidate>Vis offset"));
+
+        let synlig = side(&[], &Søkeparam::default(), Tema::Auto);
+        assert!(synlig.contains("<aside"));
+        assert!(synlig.contains("class=\"oppsett\""));
+        assert!(synlig.contains("action=\"/sok\""));
+        assert!(
+            synlig.contains(
+                "form=\"sok-skjema\" formaction=\"/?offsets=skjult\" formnovalidate>Skjul"
+            )
+        );
     }
 
     #[test]

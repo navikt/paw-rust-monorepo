@@ -30,9 +30,15 @@ pub enum Filter {
 pub struct Søk {
     pub topics: Vec<String>,
     pub partisjon: Partisjonsvalg,
-    pub fra_offset: i64,
+    pub startpunkt: Startpunkt,
     pub maks_treff: usize,
     pub filter: Filter,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Startpunkt {
+    Offset(i64),
+    Slutten(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +87,7 @@ pub enum Hendelse {
         indeks: usize,
         partisjon: Option<i32>,
         status_indeks: usize,
+        start: i64,
         offset: i64,
         high: i64,
     },
@@ -247,11 +254,187 @@ fn transient_timeout(error: &KafkaError) -> bool {
     )
 }
 
+type Feilboks = Box<dyn std::error::Error + Send + Sync>;
+
+fn ny_consumer(kafka_config: &KafkaConfig) -> Result<BaseConsumer, Feilboks> {
+    let mut client_config: ClientConfig = kafka_config.rdkafka_client_config()?;
+    client_config
+        .set(
+            "group.id",
+            format!("paw-kafka-viewer-{}", uuid::Uuid::new_v4()),
+        )
+        .set("enable.auto.commit", "false");
+    Ok(client_config.create()?)
+}
+
+enum Oppslagsfeil {
+    Avbrutt,
+    Feil(Feilårsak),
+}
+
+fn hent_partisjoner(
+    consumer: &BaseConsumer,
+    topic: &str,
+    deadline: std::time::Instant,
+    lukket: impl FnMut() -> bool,
+) -> Result<Vec<i32>, Oppslagsfeil> {
+    let metadata = match kall_med_retry(
+        deadline,
+        std::time::Instant::now,
+        lukket,
+        transient_timeout,
+        std::thread::sleep,
+        |timeout| consumer.fetch_metadata(Some(topic), timeout),
+    ) {
+        Ok(metadata) => metadata,
+        Err(Oppstartsfeil::Avbrutt) => return Err(Oppslagsfeil::Avbrutt),
+        Err(Oppstartsfeil::Frist) => {
+            warn!(topic, "Kafka-metadatafrist utløpt");
+            return Err(Oppslagsfeil::Feil(Feilårsak::Oppstartsfrist));
+        }
+        Err(Oppstartsfeil::Feil(_)) => {
+            warn!(topic, "Kunne ikke hente Kafka-metadata");
+            return Err(Oppslagsfeil::Feil(Feilårsak::Metadata));
+        }
+    };
+    let Some(topic_metadata) = metadata.topics().iter().find(|item| item.name() == topic) else {
+        warn!(topic, "Kafka-metadata mangler valgt topic");
+        return Err(Oppslagsfeil::Feil(Feilårsak::Metadata));
+    };
+    if topic_metadata.error().is_some() || topic_metadata.partitions().is_empty() {
+        warn!(topic, "Kafka-metadata kunne ikke identifisere partisjoner");
+        return Err(Oppslagsfeil::Feil(Feilårsak::Metadata));
+    }
+    Ok(topic_metadata
+        .partitions()
+        .iter()
+        .map(|partition| partition.id())
+        .collect())
+}
+
+fn hent_watermarks(
+    consumer: &BaseConsumer,
+    topic: &str,
+    partition: i32,
+    deadline: std::time::Instant,
+    lukket: impl FnMut() -> bool,
+) -> Result<(i64, i64), Oppslagsfeil> {
+    match kall_med_retry(
+        deadline,
+        std::time::Instant::now,
+        lukket,
+        transient_timeout,
+        std::thread::sleep,
+        |timeout| consumer.fetch_watermarks(topic, partition, timeout),
+    ) {
+        Ok(watermarks) => Ok(watermarks),
+        Err(Oppstartsfeil::Avbrutt) => Err(Oppslagsfeil::Avbrutt),
+        Err(Oppstartsfeil::Frist) => {
+            warn!(topic, partisjon = partition, "Kafka-watermarkfrist utløpt");
+            Err(Oppslagsfeil::Feil(Feilårsak::Oppstartsfrist))
+        }
+        Err(Oppstartsfeil::Feil(_)) => {
+            warn!(
+                topic,
+                partisjon = partition,
+                "Kunne ikke hente Kafka-watermarks"
+            );
+            Err(Oppslagsfeil::Feil(Feilårsak::Watermarks))
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartisjonOffset {
+    pub partisjon: i32,
+    pub low: i64,
+    pub high: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TopicOffsets {
+    pub topic: String,
+    pub resultat: Result<Vec<PartisjonOffset>, Feilårsak>,
+}
+
+fn offsets_med_feil(topics: Vec<String>, årsak: Feilårsak) -> Vec<TopicOffsets> {
+    topics
+        .into_iter()
+        .map(|topic| TopicOffsets {
+            topic,
+            resultat: Err(årsak),
+        })
+        .collect()
+}
+
+pub async fn hent_offsets(
+    topics: Vec<String>,
+    kafka_config: KafkaConfig,
+    semaphore: Arc<Semaphore>,
+) -> Vec<TopicOffsets> {
+    let Ok(permit) = semaphore.acquire_owned().await else {
+        return offsets_med_feil(topics, Feilårsak::Lesing);
+    };
+    let topics_ved_feil = topics.clone();
+    let resultat = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        les_offsets(topics, &kafka_config)
+    })
+    .await;
+    match resultat {
+        Ok(Ok(offsets)) => offsets,
+        Ok(Err(_)) | Err(_) => {
+            warn!("Kafka-offsetoppslag stoppet med feil");
+            offsets_med_feil(topics_ved_feil, Feilårsak::Lesing)
+        }
+    }
+}
+
+fn les_offsets(
+    topics: Vec<String>,
+    kafka_config: &KafkaConfig,
+) -> Result<Vec<TopicOffsets>, Feilboks> {
+    let consumer = ny_consumer(kafka_config)?;
+    let deadline = std::time::Instant::now() + OPPSTARTSFRIST;
+    Ok(topics
+        .into_iter()
+        .map(|topic| {
+            let resultat = offsets_for_topic(&consumer, &topic, deadline);
+            TopicOffsets { topic, resultat }
+        })
+        .collect())
+}
+
+fn offsets_for_topic(
+    consumer: &BaseConsumer,
+    topic: &str,
+    deadline: std::time::Instant,
+) -> Result<Vec<PartisjonOffset>, Feilårsak> {
+    let tilårsak = |feil| match feil {
+        Oppslagsfeil::Feil(årsak) => årsak,
+        Oppslagsfeil::Avbrutt => Feilårsak::Lesing,
+    };
+    let partisjoner = hent_partisjoner(consumer, topic, deadline, || false).map_err(tilårsak)?;
+    valgte_partisjoner(partisjoner, Partisjonsvalg::Alle)
+        .into_iter()
+        .map(|partisjon| {
+            hent_watermarks(consumer, topic, partisjon, deadline, || false)
+                .map(|(low, high)| PartisjonOffset {
+                    partisjon,
+                    low,
+                    high,
+                })
+                .map_err(tilårsak)
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug)]
 struct PartisjonSøk {
     topic_indeks: usize,
     partisjon: i32,
     status_indeks: usize,
+    start: i64,
     high: i64,
     posisjon: i64,
     skannet: u64,
@@ -276,8 +459,14 @@ fn innenfor_snapshot(offset: i64, high: i64) -> bool {
     offset < high
 }
 
-fn start_offset(fra: i64, low: i64) -> i64 {
-    fra.max(low)
+fn start_offset(startpunkt: Startpunkt, low: i64, high: i64) -> i64 {
+    match startpunkt {
+        Startpunkt::Offset(fra) => fra.max(low),
+        Startpunkt::Slutten(antall) => {
+            let antall = i64::try_from(antall).unwrap_or(i64::MAX);
+            high.saturating_sub(antall).max(low)
+        }
+    }
 }
 
 fn valgte_partisjoner(mut partitions: Vec<i32>, selection: Partisjonsvalg) -> Vec<i32> {
@@ -317,7 +506,7 @@ fn logg_ferdig(sok: &Søk, state: &PartisjonSøk) {
     info!(
         topic = %sok.topics[state.topic_indeks],
         partisjon = state.partisjon,
-        fra_offset = sok.fra_offset,
+        fra_offset = state.start,
         til_offset = state.posisjon,
         modus = modus(&sok.filter),
         antall_treff = state.treff,
@@ -516,14 +705,7 @@ fn skann_indre(
     handle: &Handle,
     states: &mut Vec<PartisjonSøk>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let mut client_config: ClientConfig = kafka_config.rdkafka_client_config()?;
-    client_config
-        .set(
-            "group.id",
-            format!("paw-kafka-viewer-{}", uuid::Uuid::new_v4()),
-        )
-        .set("enable.auto.commit", "false");
-    let consumer: BaseConsumer = client_config.create()?;
+    let consumer = ny_consumer(kafka_config)?;
     let mut assignments = TopicPartitionList::new();
     let mut hits_per_topic = vec![0; sok.topics.len()];
     let mut next_status = 0;
@@ -532,62 +714,17 @@ fn skann_indre(
         if ut.is_closed() {
             return Ok(());
         }
-        let metadata = match kall_med_retry(
-            deadline,
-            std::time::Instant::now,
-            || ut.is_closed(),
-            transient_timeout,
-            std::thread::sleep,
-            |timeout| consumer.fetch_metadata(Some(topic), timeout),
-        ) {
-            Ok(metadata) => metadata,
-            Err(Oppstartsfeil::Avbrutt) => return Ok(()),
-            Err(Oppstartsfeil::Frist) => {
-                warn!(topic, "Kafka-metadatafrist utløpt");
-                if !send_feil(
-                    ut,
-                    topic_index,
-                    None,
-                    next_status,
-                    0,
-                    Feilårsak::Oppstartsfrist,
-                ) {
-                    return Ok(());
-                }
-                next_status += 1;
-                continue;
-            }
-            Err(Oppstartsfeil::Feil(_)) => {
-                warn!(topic, "Kunne ikke hente Kafka-metadata");
-                if !send_feil(ut, topic_index, None, next_status, 0, Feilårsak::Metadata) {
+        let partition_ids = match hent_partisjoner(&consumer, topic, deadline, || ut.is_closed()) {
+            Ok(partition_ids) => partition_ids,
+            Err(Oppslagsfeil::Avbrutt) => return Ok(()),
+            Err(Oppslagsfeil::Feil(årsak)) => {
+                if !send_feil(ut, topic_index, None, next_status, 0, årsak) {
                     return Ok(());
                 }
                 next_status += 1;
                 continue;
             }
         };
-        let Some(topic_metadata) = metadata.topics().iter().find(|item| item.name() == topic)
-        else {
-            warn!(topic, "Kafka-metadata mangler valgt topic");
-            if !send_feil(ut, topic_index, None, next_status, 0, Feilårsak::Metadata) {
-                return Ok(());
-            }
-            next_status += 1;
-            continue;
-        };
-        if topic_metadata.error().is_some() || topic_metadata.partitions().is_empty() {
-            warn!(topic, "Kafka-metadata kunne ikke identifisere partisjoner");
-            if !send_feil(ut, topic_index, None, next_status, 0, Feilårsak::Metadata) {
-                return Ok(());
-            }
-            next_status += 1;
-            continue;
-        }
-        let partition_ids: Vec<i32> = topic_metadata
-            .partitions()
-            .iter()
-            .map(|partition| partition.id())
-            .collect();
         let partition_ids = valgte_partisjoner(partition_ids, sok.partisjon);
         if partition_ids.is_empty() {
             let status = next_status;
@@ -610,54 +747,23 @@ fn skann_indre(
             }
             let status_index = next_status;
             next_status += 1;
-            let (low, high) = match kall_med_retry(
-                deadline,
-                std::time::Instant::now,
-                || ut.is_closed(),
-                transient_timeout,
-                std::thread::sleep,
-                |timeout| consumer.fetch_watermarks(topic, partition, timeout),
-            ) {
-                Ok(watermarks) => watermarks,
-                Err(Oppstartsfeil::Avbrutt) => return Ok(()),
-                Err(Oppstartsfeil::Frist) => {
-                    warn!(topic, partisjon = partition, "Kafka-watermarkfrist utløpt");
-                    if !send_feil(
-                        ut,
-                        topic_index,
-                        Some(partition),
-                        status_index,
-                        0,
-                        Feilårsak::Oppstartsfrist,
-                    ) {
-                        return Ok(());
+            let (low, high) =
+                match hent_watermarks(&consumer, topic, partition, deadline, || ut.is_closed()) {
+                    Ok(watermarks) => watermarks,
+                    Err(Oppslagsfeil::Avbrutt) => return Ok(()),
+                    Err(Oppslagsfeil::Feil(årsak)) => {
+                        if !send_feil(ut, topic_index, Some(partition), status_index, 0, årsak) {
+                            return Ok(());
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                Err(Oppstartsfeil::Feil(_)) => {
-                    warn!(
-                        topic,
-                        partisjon = partition,
-                        "Kunne ikke hente Kafka-watermarks"
-                    );
-                    if !send_feil(
-                        ut,
-                        topic_index,
-                        Some(partition),
-                        status_index,
-                        0,
-                        Feilårsak::Watermarks,
-                    ) {
-                        return Ok(());
-                    }
-                    continue;
-                }
-            };
-            let start = start_offset(sok.fra_offset, low);
+                };
+            let start = start_offset(sok.startpunkt, low, high);
             let state = PartisjonSøk {
                 topic_indeks: topic_index,
                 partisjon: partition,
                 status_indeks: status_index,
+                start,
                 high,
                 posisjon: start,
                 skannet: 0,
@@ -782,6 +888,7 @@ fn skann_indre(
                             indeks: state.topic_indeks,
                             partisjon: Some(state.partisjon),
                             status_indeks: state.status_indeks,
+                            start: state.start,
                             offset,
                             high: state.high,
                         },
@@ -914,6 +1021,7 @@ mod tester {
             topic_indeks: topic,
             partisjon: partition,
             status_indeks: status,
+            start: 0,
             high: 10,
             posisjon: 4 + partition as i64,
             skannet: hits as u64 + 2,
@@ -961,13 +1069,22 @@ mod tester {
 
     #[test]
     fn beregner_offset_og_snapshot_for_hver_partisjon() {
-        assert_eq!(start_offset(4, 8), 8);
-        assert_eq!(start_offset(10, 8), 10);
+        assert_eq!(start_offset(Startpunkt::Offset(4), 8, 20), 8);
+        assert_eq!(start_offset(Startpunkt::Offset(10), 8, 20), 10);
         assert!(innenfor_snapshot(19, 20));
         assert!(!innenfor_snapshot(20, 20));
         assert!(partisjon_tom(20, 20));
         assert!(partisjon_tom(21, 20));
         assert!(!partisjon_tom(19, 20));
+    }
+
+    #[test]
+    fn startpunkt_fra_slutten_gir_siste_n_offsets_innenfor_low() {
+        assert_eq!(start_offset(Startpunkt::Slutten(5), 0, 20), 15);
+        assert_eq!(start_offset(Startpunkt::Slutten(5), 18, 20), 18);
+        assert_eq!(start_offset(Startpunkt::Slutten(100), 3, 20), 3);
+        assert_eq!(start_offset(Startpunkt::Slutten(u64::MAX), 0, 20), 0);
+        assert!(partisjon_tom(start_offset(Startpunkt::Slutten(5), 7, 7), 7));
     }
 
     #[test]
@@ -1005,7 +1122,7 @@ mod tester {
         let sok = Søk {
             topics: vec!["a".into(), "b".into()],
             partisjon: Partisjonsvalg::En(0),
-            fra_offset: 0,
+            startpunkt: Startpunkt::Offset(0),
             maks_treff: 10,
             filter: Filter::Alle,
         };
