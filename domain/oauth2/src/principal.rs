@@ -214,7 +214,7 @@ mod tests {
         encode(
             &Header::new(Algorithm::HS256),
             claims,
-            &EncodingKey::from_secret(SECRET),
+            &EncodingKey::from_secret(SECRET).unwrap(),
         )
         .unwrap()
     }
@@ -223,7 +223,7 @@ mod tests {
         builder(
             token,
             Algorithm::HS256,
-            &DecodingKey::from_secret(SECRET),
+            &DecodingKey::from_secret(SECRET).unwrap(),
             ISSUER,
             CLIENT_ID,
         )
@@ -440,7 +440,7 @@ mod tests {
                 encode(
                     &Header::new(Algorithm::HS256),
                     &claims,
-                    &EncodingKey::from_secret(b"different-test-signing-key"),
+                    &EncodingKey::from_secret(b"different-test-signing-key").unwrap(),
                 )
                 .unwrap(),
             ),
@@ -449,7 +449,7 @@ mod tests {
                 encode(
                     &Header::new(Algorithm::HS384),
                     &claims,
-                    &EncodingKey::from_secret(SECRET),
+                    &EncodingKey::from_secret(SECRET).unwrap(),
                 )
                 .unwrap(),
             ),

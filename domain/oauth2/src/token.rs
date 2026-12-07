@@ -66,7 +66,7 @@ mod tests {
                 iss: iss.to_string(),
                 exp: 9_999_999_999,
             },
-            &EncodingKey::from_secret(b"test"),
+            &EncodingKey::from_secret(b"test").unwrap(),
         )
         .unwrap()
     }

@@ -359,13 +359,18 @@ mod tests {
             "oid": "test-system",
             "roles": ["access_as_application"]
         });
-        let token = encode(&header, &claims, &EncodingKey::from_secret(key.as_bytes())).unwrap();
+        let token = encode(
+            &header,
+            &claims,
+            &EncodingKey::from_secret(key.as_bytes()).unwrap(),
+        )
+        .unwrap();
         let state = Arc::new(AuthState {
             azure: Some(IssuerState {
                 cache: tokio::sync::RwLock::new(JwksCache {
                     keys: HashMap::from([(
                         "test-key".to_owned(),
-                        DecodingKey::from_secret(key.as_bytes()),
+                        DecodingKey::from_secret(key.as_bytes()).unwrap(),
                     )]),
                     fetched_at: Instant::now(),
                 }),

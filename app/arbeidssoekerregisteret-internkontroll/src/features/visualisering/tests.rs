@@ -49,7 +49,7 @@ fn auth_state() -> Arc<AuthState> {
             cache: tokio::sync::RwLock::new(JwksCache {
                 keys: HashMap::from([(
                     "test-key".to_owned(),
-                    DecodingKey::from_secret(NOKKEL.as_bytes()),
+                    DecodingKey::from_secret(NOKKEL.as_bytes()).unwrap(),
                 )]),
                 fetched_at: Instant::now(),
             }),
@@ -81,7 +81,7 @@ fn token(claims: serde_json::Value) -> String {
     encode(
         &header,
         &claims,
-        &EncodingKey::from_secret(NOKKEL.as_bytes()),
+        &EncodingKey::from_secret(NOKKEL.as_bytes()).unwrap(),
     )
     .unwrap()
 }
