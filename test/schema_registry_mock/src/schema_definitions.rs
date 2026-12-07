@@ -41,14 +41,11 @@ impl AvroSchema {
     }
 
     pub fn to_supplied_schema(&self) -> SuppliedSchema {
-        SuppliedSchema {
-            name: Some(self.subject()),
-            schema_type: SchemaType::Avro,
-            schema: self.schema.to_string(),
-            references: vec![],
-            properties: None,
-            tags: None,
-        }
+        SuppliedSchema::new(
+            Some(self.subject()),
+            SchemaType::Avro,
+            self.schema.to_string(),
+        )
     }
 }
 

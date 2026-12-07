@@ -39,10 +39,7 @@ impl BekreftelseRow {
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn count_by_id<'a>(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &'a Uuid,
-) -> anyhow::Result<i64> {
+pub async fn count_by_id(tx: &mut Transaction<'_, Postgres>, id: &Uuid) -> anyhow::Result<i64> {
     tracing::debug!("Count bekreftelser by id");
     let count = sqlx::query_scalar(
         r#"
@@ -59,9 +56,9 @@ pub async fn count_by_id<'a>(
 
 #[allow(unused)]
 #[tracing::instrument(skip_all)]
-pub async fn select_by_id<'a>(
+pub async fn select_by_id(
     tx: &mut Transaction<'_, Postgres>,
-    id: &'a Uuid,
+    id: &Uuid,
 ) -> anyhow::Result<Option<BekreftelseRow>> {
     tracing::debug!("Select bekreftelse by id");
     let row = sqlx::query_as::<_, BekreftelseRow>(

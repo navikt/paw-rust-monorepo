@@ -104,7 +104,7 @@ impl Periode {
 
 /// Deserializer for Periode messages from Kafka using Schema Registry
 pub struct PeriodeDeserializer {
-    decoder: Arc<schema_registry_converter::async_impl::avro::AvroDecoder<'static>>,
+    decoder: Arc<schema_registry_converter::async_impl::avro::AvroDecoder>,
 }
 
 impl PeriodeDeserializer {
@@ -129,6 +129,33 @@ impl PeriodeDeserializer {
         let periode: Periode = apache_avro::from_value(&decoded.value)?;
 
         Ok(periode)
+    }
+}
+
+impl Display for BrukerType {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BrukerType::Sluttbruker => write!(f, "SLUTTBRUKER"),
+            BrukerType::Veileder => write!(f, "VEILEDER"),
+            BrukerType::System => write!(f, "SYSTEM"),
+            BrukerType::Udefinert => write!(f, "UDEFINITERT"),
+            BrukerType::UkjentVerdi => write!(f, "UKJENT_VERDI"),
+        }
+    }
+}
+
+impl FromStr for BrukerType {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "SLUTTBRUKER" => Ok(BrukerType::Sluttbruker),
+            "VEILEDER" => Ok(BrukerType::Veileder),
+            "SYSTEM" => Ok(BrukerType::System),
+            "UDEFINITERT" => Ok(BrukerType::Udefinert),
+            "UKJENT_VERDI" => Ok(BrukerType::UkjentVerdi),
+            _ => Err(format!("Uventet brukertype {}", s)),
+        }
     }
 }
 
@@ -166,33 +193,6 @@ mod tests {
             kilde: "test-system".to_string(),
             aarsak: "Test".to_string(),
             tidspunkt_fra_kilde: None,
-        }
-    }
-}
-
-impl Display for BrukerType {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            BrukerType::Sluttbruker => write!(f, "SLUTTBRUKER"),
-            BrukerType::Veileder => write!(f, "VEILEDER"),
-            BrukerType::System => write!(f, "SYSTEM"),
-            BrukerType::Udefinert => write!(f, "UDEFINITERT"),
-            BrukerType::UkjentVerdi => write!(f, "UKJENT_VERDI"),
-        }
-    }
-}
-
-impl FromStr for BrukerType {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "SLUTTBRUKER" => Ok(BrukerType::Sluttbruker),
-            "VEILEDER" => Ok(BrukerType::Veileder),
-            "SYSTEM" => Ok(BrukerType::System),
-            "UDEFINITERT" => Ok(BrukerType::Udefinert),
-            "UKJENT_VERDI" => Ok(BrukerType::UkjentVerdi),
-            _ => Err(format!("Uventet brukertype {}", s)),
         }
     }
 }

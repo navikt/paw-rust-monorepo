@@ -24,7 +24,7 @@ use tracing::info;
 pub(crate) struct ViewerState {
     pub kafka_config: KafkaConfig,
     pub gyldige_topics: Arc<Vec<String>>,
-    pub avro: Arc<AvroDecoder<'static>>,
+    pub avro: Arc<AvroDecoder>,
     pub semaphore: Arc<Semaphore>,
 }
 

@@ -153,7 +153,7 @@ pub fn create_schema_registry_settings(
 pub fn start_sok(
     sok: Søk,
     kafka_config: KafkaConfig,
-    avro: Arc<AvroDecoder<'static>>,
+    avro: Arc<AvroDecoder>,
     semaphore: Arc<Semaphore>,
 ) -> mpsc::Receiver<Hendelse> {
     let (ut, mottaker) = mpsc::channel(24);
@@ -433,7 +433,7 @@ fn posisjon_for(posisjoner: &TopicPartitionList, topic: &str, partition: i32) ->
 fn behandle_melding(
     message: &BorrowedMessage<'_>,
     sok: &Søk,
-    avro: &AvroDecoder<'static>,
+    avro: &AvroDecoder,
     handle: &Handle,
 ) -> Option<RåRecord> {
     if let Filter::TraceId(trace_id) = &sok.filter
@@ -481,7 +481,7 @@ fn behandle_melding(
 fn skann(
     sok: Søk,
     kafka_config: KafkaConfig,
-    avro: Arc<AvroDecoder<'static>>,
+    avro: Arc<AvroDecoder>,
     ut: mpsc::Sender<Hendelse>,
     handle: tokio::runtime::Handle,
 ) {
@@ -511,7 +511,7 @@ fn skann(
 fn skann_indre(
     sok: &Søk,
     kafka_config: &KafkaConfig,
-    avro: &AvroDecoder<'static>,
+    avro: &AvroDecoder,
     ut: &mpsc::Sender<Hendelse>,
     handle: &Handle,
     states: &mut Vec<PartisjonSøk>,
@@ -825,7 +825,7 @@ impl Dekodet {
     }
 }
 
-async fn dekod_nokkel(bytes: Option<&[u8]>, avro: &AvroDecoder<'static>) -> String {
+async fn dekod_nokkel(bytes: Option<&[u8]>, avro: &AvroDecoder) -> String {
     if let Some(bytes) = bytes
         && let Ok(bytes) = <[u8; 8]>::try_from(bytes)
     {
@@ -834,7 +834,7 @@ async fn dekod_nokkel(bytes: Option<&[u8]>, avro: &AvroDecoder<'static>) -> Stri
     dekod(bytes, avro).await.visning()
 }
 
-async fn dekod(bytes: Option<&[u8]>, avro: &AvroDecoder<'static>) -> Dekodet {
+async fn dekod(bytes: Option<&[u8]>, avro: &AvroDecoder) -> Dekodet {
     let Some(bytes) = bytes else {
         return Dekodet::Tekst(String::new());
     };

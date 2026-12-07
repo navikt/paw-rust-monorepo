@@ -9,7 +9,7 @@ pub use schema_registry_converter::schema_registry_common::SubjectNameStrategy;
 
 #[derive(Clone, Debug)]
 pub struct AvroDeserializer {
-    decoder: Arc<schema_registry_converter::async_impl::avro::AvroDecoder<'static>>,
+    decoder: Arc<schema_registry_converter::async_impl::avro::AvroDecoder>,
 }
 
 impl AvroDeserializer {
@@ -33,7 +33,7 @@ impl AvroDeserializer {
 
 #[derive(Clone, Debug)]
 pub struct AvroStringDeserializer {
-    decoder: Arc<schema_registry_converter::async_impl::avro::AvroDecoder<'static>>,
+    decoder: Arc<schema_registry_converter::async_impl::avro::AvroDecoder>,
 }
 
 impl AvroStringDeserializer {
@@ -56,7 +56,7 @@ impl AvroStringDeserializer {
 }
 
 async fn decode_value(
-    decoder: &schema_registry_converter::async_impl::avro::AvroDecoder<'static>,
+    decoder: &schema_registry_converter::async_impl::avro::AvroDecoder,
     payload: &[u8],
 ) -> Result<Value, AvroSerdeError> {
     let decoded = decoder.decode(Some(payload)).await.map_err(|e| {
@@ -70,7 +70,7 @@ async fn decode_value(
 
 #[derive(Clone, Debug)]
 pub struct AvroSerializer {
-    encoder: Arc<schema_registry_converter::async_impl::avro::AvroEncoder<'static>>,
+    encoder: Arc<schema_registry_converter::async_impl::avro::AvroEncoder>,
 }
 
 impl AvroSerializer {

@@ -201,11 +201,11 @@ pub enum DekodingsFeil {
 /// Decodes the payload of every subscribed topic. `Ok(None)` means the payload is invalid.
 pub struct Dekodere {
     per_topic: HashMap<String, Dekoder>,
-    avro: AvroDecoder<'static>,
+    avro: AvroDecoder,
 }
 
 impl Dekodere {
-    pub fn new<'a>(topics: Vec<(&String, &Topic)>, schema_registry: SrSettings) -> Self {
+    pub fn new(topics: Vec<(&String, &Topic)>, schema_registry: SrSettings) -> Self {
         Self {
             per_topic: topics
                 .into_iter()
