@@ -19,10 +19,11 @@ where
             std::future::pending().await
         } else {
             tracing::info!("Synkronisering av tiltakshistorikk er aktiv");
+
             let mut interval = tokio::time::interval(config.synk.task_interval);
             interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
-            interval.tick().await; // Vent ett interval før oppstart
+            tokio::time::sleep(config.synk.task_grace_time).await;
 
             loop {
                 interval.tick().await;

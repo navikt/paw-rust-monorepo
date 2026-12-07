@@ -1,29 +1,33 @@
 use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
-use mulighetsrommet::vo::deltakelse::Deltakelse;
-use serde::Serialize;
+use mulighetsrommet::vo::Deltakelse;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TiltakshistorikkHendelse {
+pub struct Arbeidsmarkedstiltak {
     pub historikk: Vec<Deltakelse>,
 }
 
-impl fmt::Debug for TiltakshistorikkHendelse {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TiltakshistorikkHendelse")
-            .field("antall_deltakelser", &self.historikk.len())
-            .finish()
+impl Arbeidsmarkedstiltak {
+    pub fn new(historikk: Vec<Deltakelse>) -> Self {
+        Self { historikk }
     }
-}
 
-impl TiltakshistorikkHendelse {
     pub fn payload(&self) -> serde_json::Result<Vec<u8>> {
         serde_json::to_vec(self)
     }
 }
 
-impl From<TiltakshistorikkV1Response> for TiltakshistorikkHendelse {
+impl fmt::Debug for Arbeidsmarkedstiltak {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Arbeidsmarkedstiltak")
+            .field("antall_deltakelser", &self.historikk.len())
+            .finish()
+    }
+}
+
+impl From<TiltakshistorikkV1Response> for Arbeidsmarkedstiltak {
     fn from(value: TiltakshistorikkV1Response) -> Self {
         Self {
             historikk: value.historikk,
@@ -71,7 +75,7 @@ mod tests {
 
     #[test]
     fn payload_har_periode_id_og_historikk() {
-        let hendelse = TiltakshistorikkHendelse {
+        let hendelse = Arbeidsmarkedstiltak {
             historikk: historikk(),
         };
 
@@ -86,7 +90,7 @@ mod tests {
 
     #[test]
     fn debug_viser_ikke_innhold() {
-        let hendelse = TiltakshistorikkHendelse {
+        let hendelse = Arbeidsmarkedstiltak {
             historikk: historikk(),
         };
 

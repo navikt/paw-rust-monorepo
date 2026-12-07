@@ -1,5 +1,4 @@
 use crate::kafka::factory::create_kafka_producer;
-use crate::model::hendelse::{TiltakshistorikkHendelse, kafka_key};
 use paw_kafka::kafka_config::KafkaConfig;
 use paw_kafka::producer::{SignedProducer, SignedSendError};
 use paw_kafka::signing::{RecordSigner, SignError};
@@ -9,9 +8,10 @@ use rdkafka::util::Timeout;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
+use tiltak_hendelser::arbeidsmarkedstiltak::Arbeidsmarkedstiltak;
 
 pub enum Melding<'a> {
-    Verdi(&'a TiltakshistorikkHendelse),
+    Verdi(&'a Arbeidsmarkedstiltak),
     Tombstone,
 }
 
@@ -81,7 +81,7 @@ impl HendelseProducer for KafkaHendelseProducer {
         arbeidssoeker_id: i64,
         melding: Melding<'_>,
     ) -> Result<Leveranse, SendFeil> {
-        let key = kafka_key(arbeidssoeker_id);
+        let key = arbeidssoeker_id.to_be_bytes();
         let payload = match melding {
             Melding::Verdi(hendelse) => Some(hendelse.payload()?),
             Melding::Tombstone => None,

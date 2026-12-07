@@ -92,6 +92,10 @@ kafka-stop:
 kafka-down:
     docker compose -f docker/kafka/docker-compose.yaml down -v
 
+# Upload Avro schemas to registry
+kafka-avro-schema-upload:
+    cargo nextest run --package schema_registry_mock --test upload_schemas --no-fail-fast --show-progress=none --color=always -- upload_schemas --exact --ignored
+
 # Start all local infrastructure
 infra-up: mocks-up postgres-up kafka-up
 
@@ -103,9 +107,9 @@ infra-down: mocks-down postgres-down kafka-down
 
 # Generate a local Kafka signing key outside the repo (key id is not in the key catalog)
 signing-key-local app:
-    mkdir -p -m 700 /tmp/kafka-signing/{{ app }}
-    printf 'local-{{ app }}-ecdsa-v1' > /tmp/kafka-signing/{{ app }}/PAW_SIGNING_KEY_ID
-    (umask 077 && openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0 > /tmp/kafka-signing/{{ app }}/PAW_SIGNING_PRIVATE_KEY_PKCS8_BASE64)
+    mkdir -p -m 700 ~/.local/share/paw-kafka-signing/{{ app }}
+    printf 'local-{{ app }}-ecdsa-v1' > ~/.local/share/paw-kafka-signing/{{ app }}/PAW_SIGNING_KEY_ID
+    (umask 077 && openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0 > ~/.local/share/paw-kafka-signing/{{ app }}/PAW_SIGNING_PRIVATE_KEY_PKCS8_BASE64)
 
 # Build the builder image locally (pre-compiled deps, used by docker-build-fast)
 builder-image app features="":

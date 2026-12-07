@@ -5598,10 +5598,21 @@ dependencies = [
  "test_data_generator",
  "texas_client",
  "thiserror 2.0.21",
+ "tiltak_hendelser",
  "token_client_stub",
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "tiltak_hendelser"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mulighetsrommet",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

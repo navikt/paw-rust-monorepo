@@ -1,2 +1,2 @@
 env = "local"
-secret_dir = "${PAW_SIGNING_SECRET_DIR:-/tmp/kafka-signing/paw-tiltak-kafka-adapter}"
+secret_dir = "${HOME}/.local/share/paw-kafka-signing/paw-tiltak-kafka-adapter"

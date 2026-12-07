@@ -13,6 +13,7 @@ members = [
     "domain/mulighetsrommet",
     "domain/pdl_graphql",
     "domain/pdl_hendelser",
+    "domain/tiltak_hendelser",
     "lib/paw_error_handling",
     "lib/paw_observability",
     "lib/paw_rust_base",

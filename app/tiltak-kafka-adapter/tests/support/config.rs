@@ -7,6 +7,7 @@ pub fn synk_config() -> SynkConfig {
     SynkConfig {
         aktivert: EnvField::from(true),
         task_interval: Duration::from_mins(10),
+        task_grace_time: Duration::ZERO,
         synk_interval: Duration::from_hours(2),
         batch_min_size: EnvField::from(100),
         batch_grace_time: Duration::ZERO,

@@ -29,6 +29,8 @@ pub struct SynkConfig {
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
     pub task_interval: Duration,
     #[serde(deserialize_with = "duration::iso8601::deserialize")]
+    pub task_grace_time: Duration,
+    #[serde(deserialize_with = "duration::iso8601::deserialize")]
     pub synk_interval: Duration,
     pub batch_min_size: EnvField<i64>,
     pub batch_size_factor: f64,
@@ -164,6 +166,7 @@ mod tests {
         SynkConfig {
             aktivert: EnvField::from(true),
             task_interval,
+            task_grace_time: Duration::ZERO,
             synk_interval,
             batch_min_size: EnvField::from(batch_min_size),
             batch_size_factor,

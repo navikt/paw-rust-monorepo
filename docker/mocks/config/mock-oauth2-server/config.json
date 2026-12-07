@@ -15,8 +15,8 @@
                         "aud": [
                             "paw-kafka-key-generator"
                         ],
-                        "oid": "84a9421a-610d-4258-ac2c-bae144216f14",
-                        "azp": "87f8731e-28bf-48c9-b1ef-585e147aa0ae",
+                        "oid": "2ceb8c33-5093-4c44-bfec-0f209148a3d6",
+                        "azp": "1c49570a-1643-4557-b4c6-726fc550969c",
                         "azp_name": "local:paw:paw-kafka-key-generator",
                         "name": "Nav Navesen",
                         "NAVident": "Z123456"
@@ -31,8 +31,8 @@
                         "aud": [
                             "paw-arbeidssoekerregisteret-api-kartlegging"
                         ],
-                        "oid": "84a9421a-610d-4258-ac2c-bae144216f14",
-                        "azp": "87f8731e-28bf-48c9-b1ef-585e147aa0ae",
+                        "oid": "3b2ce752-d579-4ce0-bf18-44ddadd97a43",
+                        "azp": "e9bd8c0f-c0ad-4a46-96b4-c6ab3df16ab8",
                         "azp_name": "local:paw:paw-arbeidssoekerregisteret-api-kartlegging",
                         "name": "Nav Navesen",
                         "NAVident": "Z123456"
@@ -47,9 +47,25 @@
                         "aud": [
                             "paw-arbeidssoekerregisteret-tiltak-kafka-adapter"
                         ],
-                        "oid": "84a9421a-610d-4258-ac2c-bae144216f14",
-                        "azp": "87f8731e-28bf-48c9-b1ef-585e147aa0ae",
+                        "oid": "0a6854a8-0747-4179-9ab3-7f9cc9d015c7",
+                        "azp": "a9340c5f-5718-4636-b481-5dd3cc893d35",
                         "azp_name": "local:paw:paw-arbeidssoekerregisteret-tiltak-kafka-adapter",
+                        "name": "Nav Navesen",
+                        "NAVident": "Z123456"
+                    }
+                },
+                {
+                    "requestParam": "client_id",
+                    "match": "paw-arbeidssoekerregisteret-internkontroll",
+                    "claims": {
+                        "iss": "http://localhost:8081/azure",
+                        "sub": "admin@paw-arbeidssoekerregisteret-internkontroll",
+                        "aud": [
+                            "paw-arbeidssoekerregisteret-internkontroll"
+                        ],
+                        "oid": "b95db457-2c6b-4ba9-b254-8910f3021d9c",
+                        "azp": "e551d35c-8a3a-4e44-bc8a-2479be3544eb",
+                        "azp_name": "local:paw-arbeidssoekerregisteret-internkontroll",
                         "name": "Nav Navesen",
                         "NAVident": "Z123456"
                     }

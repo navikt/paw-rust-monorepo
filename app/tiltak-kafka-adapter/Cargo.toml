@@ -14,6 +14,7 @@ path = "src/lib.rs"
 errors = { path = "../../domain/errors" }
 eksterne_hendelser = { path = "../../domain/eksterne_hendelser" }
 mulighetsrommet = { path = "../../domain/mulighetsrommet" }
+tiltak_hendelser = { path = "../../domain/tiltak_hendelser" }
 
 paw_rust_base = { path = "../../lib/paw_rust_base", features = ["axum"] }
 paw_observability = { path = "../../lib/paw_observability" }

@@ -7,6 +7,7 @@ paw_arbeidsmarkedstiltak_topic = "paw.arbeidsmarkedstiltak-v1"
 [synk]
 aktivert = true
 task_interval = "PT5M"
+task_grace_time = "PT1M"
 synk_interval = "PT15M"
 batch_min_size = 10
 batch_size_factor = 1.2
