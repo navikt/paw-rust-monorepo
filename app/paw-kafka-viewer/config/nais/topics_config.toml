@@ -2,5 +2,4 @@
 ekstra_topics = [
     "paw.arbeidssoker-identiteter-v1",
     "paw.arbeidsmarkedstiltak-v1",
-    "paw.arbeidsmarkedstiltak-beta-v1"
 ]
