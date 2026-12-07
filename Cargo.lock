@@ -166,6 +166,7 @@ dependencies = [
  "test_data_generator",
  "testcontainers",
  "thiserror 2.0.21",
+ "tiltak_hendelser",
  "tokio",
  "toml",
  "tower",

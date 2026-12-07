@@ -34,4 +34,5 @@ pub enum Meldingstype {
     Bekreftelse,
     PaaVegneAvStart,
     PaaVegneAvStopp,
+    Arbeidsmarkedstiltak,
 }

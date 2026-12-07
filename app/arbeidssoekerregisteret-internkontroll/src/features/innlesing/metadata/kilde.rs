@@ -13,6 +13,8 @@ pub enum Kilde {
     Bekreftelse,
     #[sqlx(rename = "bekreftelse-tjeneste")]
     BekreftelseTjeneste,
+    #[sqlx(rename = "tiltak-kafka-adapter")]
+    TiltakKafkaAdapter,
     #[sqlx(rename = "dolly")]
     Dolly,
     #[sqlx(rename = "ukjent")]
@@ -45,6 +47,11 @@ impl Opphav {
         kilde: Kilde::BekreftelseTjeneste,
         system: System::Arbeidssoekerregisteret,
     };
+    pub const TILTAK_KAFKA_ADAPTER: Opphav = Opphav {
+        kilde: Kilde::TiltakKafkaAdapter,
+        system: System::Arbeidssoekerregisteret,
+    };
+
 
     pub fn bekreftelse(loesning: &Bekreftelsesloesning) -> Opphav {
         Opphav {

@@ -16,6 +16,7 @@ paw_sqlx = { path = "../../lib/paw_sqlx" }
 interne_hendelser = { path = "../../domain/interne_hendelser" }
 bekreftelse_interne_hendelser = { path = "../../domain/bekreftelse_interne_hendelser" }
 eksterne_hendelser = { path = "../../domain/eksterne_hendelser" }
+tiltak_hendelser = { path = "../../domain/tiltak_hendelser" }
 schema_registry_converter = { workspace = true }
 apache-avro = { workspace = true }
 tokio = { workspace = true }

@@ -9,6 +9,7 @@ pub enum Topic {
     Hendelselogg,
     BekreftelseHendelseLogg,
     Egenvurdering,
+    Arbeidsmarkedstiltak,
 }
 
 pub fn get_topic_names(runtime: &RuntimeEnv, topics: &[Topic]) -> Vec<&'static str> {
@@ -38,5 +39,6 @@ pub fn get_topic(runtime: &RuntimeEnv, topic: &Topic) -> &'static str {
             RuntimeEnv::UnknownEnv(_) => "paw.arbeidssoker-bekreftelse-hendelseslogg-v1",
         },
         Topic::Egenvurdering => "paw.arbeidssoeker-egenvurdering-v1",
+        Topic::Arbeidsmarkedstiltak => "paw.arbeidsmarkedstiltak-v1",
     }
 }

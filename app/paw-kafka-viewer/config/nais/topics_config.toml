@@ -1,5 +1,4 @@
 # Topics i tillegg til paw_kafka::topics::Topic, f.eks. ["paw.noe-v1"]
 ekstra_topics = [
     "paw.arbeidssoker-identiteter-v1",
-    "paw.arbeidsmarkedstiltak-v1",
 ]
