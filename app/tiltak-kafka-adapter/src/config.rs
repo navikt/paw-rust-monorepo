@@ -205,6 +205,7 @@ mod tests {
             r#"
             aktivert = {aktivert}
             task_interval = "PT10M"
+            task_grace_time = "PT5M"
             synk_interval = "PT12H"
             batch_min_size = 100
             batch_size_factor = 1.2
