@@ -16,6 +16,7 @@ pub fn subscribed_topics(runtime_env: RuntimeEnv) -> TopicCatalog {
             TopicConfig::with_defaults(Topic::BekreftelseHendelseLogg, false).with_priority(5),
             TopicConfig::with_defaults(Topic::Egenvurdering, true),
             TopicConfig::with_defaults(Topic::PaaVegneAv, true),
+            TopicConfig::with_defaults(Topic::Arbeidsmarkedstiltak, false),
         ],
     )
 }

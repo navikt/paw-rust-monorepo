@@ -1,5 +1,9 @@
 use std::collections::HashMap;
 
+use crate::features::innlesing::metadata::arbeidssoeker_id::ArbeidssoekerId;
+use crate::features::innlesing::metadata::kilde::{Opphav, opphav_fra_header, opphav_fra_hendelse};
+use crate::features::innlesing::metadata::payload::Meldingstype;
+use crate::features::innlesing::metadata::utfoert::Utfoert;
 use bekreftelse_interne_hendelser::BekreftelseHendelse;
 use eksterne_hendelser::bekreftelse::bekreftelse::Bekreftelse;
 use eksterne_hendelser::bekreftelse::paa_vegne_av::{Handling, PaaVegneAv};
@@ -16,12 +20,8 @@ use schema_registry_converter::async_impl::schema_registry::SrSettings;
 use schema_registry_converter::error::SRCError;
 use schema_registry_converter::schema_registry_common::{BytesResult, get_bytes_result};
 use serde::de::DeserializeOwned;
+use tiltak_hendelser::arbeidsmarkedstiltak::Arbeidsmarkedstiltak;
 use uuid::Uuid;
-
-use crate::features::innlesing::metadata::arbeidssoeker_id::ArbeidssoekerId;
-use crate::features::innlesing::metadata::kilde::{Opphav, opphav_fra_header, opphav_fra_hendelse};
-use crate::features::innlesing::metadata::payload::Meldingstype;
-use crate::features::innlesing::metadata::utfoert::Utfoert;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct DekodetMelding {
@@ -165,6 +165,22 @@ pub fn dekod_bekreftelse_hendelselogg(payload: Option<&[u8]>) -> Option<DekodetM
     ))
 }
 
+/// Returns `None` when the key is not an 8-byte big-endian i64 or the payload is not a valid
+/// Arbeidsmarkedstiltak event, including tombstones.
+pub fn dekod_arbeidsmarkedstiltak(
+    key: Option<&[u8]>,
+    payload: Option<&[u8]>,
+) -> Option<DekodetMelding> {
+    let arbeidssoeker_id = i64::from_be_bytes(key?.try_into().ok()?);
+    serde_json::from_slice::<Arbeidsmarkedstiltak>(payload?).ok()?;
+    Some(melding(
+        Meldingstype::Arbeidsmarkedstiltak,
+        None,
+        arbeidssoeker_id,
+        Opphav::TILTAK_KAFKA_ADAPTER,
+    ))
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Dekoder {
     Hendelselogg,
@@ -175,6 +191,7 @@ enum Dekoder {
     Egenvurdering,
     Bekreftelse,
     PaaVegneAv,
+    Arbeidsmarkedstiltak,
 }
 
 fn dekoder_for(topic: &Topic) -> Dekoder {
@@ -187,6 +204,7 @@ fn dekoder_for(topic: &Topic) -> Dekoder {
         Topic::Egenvurdering => Dekoder::Egenvurdering,
         Topic::Bekreftelse => Dekoder::Bekreftelse,
         Topic::PaaVegneAv => Dekoder::PaaVegneAv,
+        Topic::Arbeidsmarkedstiltak => Dekoder::Arbeidsmarkedstiltak,
     }
 }
 
@@ -220,6 +238,7 @@ impl Dekodere {
             .per_topic
             .get(msg.topic())
             .ok_or_else(|| DekodingsFeil::UkjentTopic(msg.topic().to_string()))?;
+        let key = msg.key();
         let payload = msg.payload();
         Ok(match dekoder {
             Dekoder::Hendelselogg => dekod_hendelselogg(payload),
@@ -284,6 +303,7 @@ impl Dekodere {
                 };
                 uten_arbeidssoeker(meldingstype, p.periode_id, opphav_fra_header(msg))
             }),
+            Dekoder::Arbeidsmarkedstiltak => dekod_arbeidsmarkedstiltak(key, payload),
         })
     }
 
@@ -318,5 +338,35 @@ fn uten_arbeidssoeker(
         opphav,
         identitetsnummer: None,
         utfoert: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAYLOAD: &[u8] = br#"{"historikk":[]}"#;
+
+    #[test]
+    fn arbeidsmarkedstiltak_dekodes_med_arbeidssoeker_id_fra_key() {
+        let key = 42i64.to_be_bytes();
+        let melding = dekod_arbeidsmarkedstiltak(Some(&key), Some(PAYLOAD)).unwrap();
+        assert_eq!(melding.meldingstype, Meldingstype::Arbeidsmarkedstiltak);
+        assert_eq!(melding.arbeidssoeker_id, Some(ArbeidssoekerId::new(42)));
+        assert_eq!(melding.periode_id, None);
+    }
+
+    #[test]
+    fn arbeidsmarkedstiltak_uten_key_eller_payload_gir_none() {
+        let key = 42i64.to_be_bytes();
+        assert!(dekod_arbeidsmarkedstiltak(None, Some(PAYLOAD)).is_none());
+        assert!(dekod_arbeidsmarkedstiltak(Some(&key), None).is_none());
+    }
+
+    #[test]
+    fn arbeidsmarkedstiltak_med_ugyldig_key_eller_payload_gir_none() {
+        let key = 42i64.to_be_bytes();
+        assert!(dekod_arbeidsmarkedstiltak(Some(&[1, 2, 3]), Some(PAYLOAD)).is_none());
+        assert!(dekod_arbeidsmarkedstiltak(Some(&key), Some(b"ikke json")).is_none());
     }
 }
