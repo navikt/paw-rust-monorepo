@@ -44,9 +44,9 @@ fn spec_json() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{SPEC_YAML, spec_json};
-    use crate::api::v1::arbeidsledighet::API_ARBEIDSLEDIGHET_PATH;
-    use crate::api::v1::kartlegging::API_KARTLEGGING_PATH;
-    use crate::api::v1::statistics::API_STATISTICS_PATH;
+    use crate::api::v1::arbeidsledighet::API_V1_ARBEIDSLEDIGHET_PATH;
+    use crate::api::v1::kartlegging::API_V1_KARTLEGGING_PATH;
+    use crate::api::v1::statistics::API_V1_STATISTICS_PATH;
     use crate::model::dto::arbeidssoeker::{Arbeidssoeker, ArbeidssoekerKompakt};
     use crate::model::dto::bekreftelse::{Bekreftelse, Bekreftelsesloesning};
     use crate::model::dto::egenvurdering::Egenvurdering;
@@ -107,9 +107,9 @@ mod tests {
             .collect();
 
         let registered = [
-            API_KARTLEGGING_PATH,
-            API_ARBEIDSLEDIGHET_PATH,
-            API_STATISTICS_PATH,
+            API_V1_KARTLEGGING_PATH,
+            API_V1_ARBEIDSLEDIGHET_PATH,
+            API_V1_STATISTICS_PATH,
         ];
 
         for path in &spec_paths {
@@ -451,7 +451,7 @@ mod tests {
     #[test]
     fn beskyttede_operasjoner_krever_bearer_auth() {
         let spec = spec();
-        for path in [API_KARTLEGGING_PATH, API_ARBEIDSLEDIGHET_PATH] {
+        for path in [API_V1_KARTLEGGING_PATH, API_V1_ARBEIDSLEDIGHET_PATH] {
             let security = &spec["paths"][path]["post"]["security"];
             assert!(
                 security

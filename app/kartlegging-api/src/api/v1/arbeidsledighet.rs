@@ -19,7 +19,7 @@ use paw_tilgangskontroll::middleware::tilgangskontroll_layer;
 use sqlx::PgPool;
 use std::sync::Arc;
 
-pub(crate) const API_ARBEIDSLEDIGHET_PATH: &str = "/api/v1/arbeidsledighet";
+pub(crate) const API_V1_ARBEIDSLEDIGHET_PATH: &str = "/api/v1/arbeidsledighet";
 
 pub(crate) fn routes(
     pg_pool: PgPool,
@@ -27,7 +27,7 @@ pub(crate) fn routes(
     policy: Arc<KartleggingPolicy>,
 ) -> Router {
     Router::new()
-        .route(API_ARBEIDSLEDIGHET_PATH, post(finn_arbeidsledighet))
+        .route(API_V1_ARBEIDSLEDIGHET_PATH, post(finn_arbeidsledighet))
         .route_layer(tilgangskontroll_layer(policy))
         .route_layer(query_request_layer(QUERY_REQUEST_BODY_LIMIT))
         .route_layer(oauth2_server_layer(auth_state.clone()))

@@ -12,8 +12,8 @@
             },
             {
                 "matchesJsonPath": {
-                    "expression": "$.identitetsnummer",
-                    "matches": "^(01017012345|03017012345)$"
+                    "expression": "$.navEnhetId",
+                    "matches": "^(0617|4154)$"
                 }
             }
         ]

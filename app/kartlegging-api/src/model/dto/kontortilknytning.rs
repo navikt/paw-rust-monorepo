@@ -1,5 +1,7 @@
+use crate::model::dao::kontortilknytning::KontortilknytningRow;
 use crate::model::parse::{EnumTypeParseError, enum_type_not_found};
 use serde::{Deserialize, Serialize};
+use std::str::FromStr;
 use strum::{AsRefStr, EnumString};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, EnumString, AsRefStr)]
@@ -24,4 +26,16 @@ pub struct Kontortilknytning {
     pub kontor_id: String,
     pub kontor_navn: String,
     pub kontor_type: KontorType,
+}
+
+impl From<&KontortilknytningRow> for Kontortilknytning {
+    fn from(row: &KontortilknytningRow) -> Self {
+        let kontor_type = KontorType::from_str(row.kontor_type.as_str())
+            .expect("Malformed KontorType enum value");
+        Kontortilknytning {
+            kontor_id: row.kontor_id.clone(),
+            kontor_navn: row.kontor_navn.clone(),
+            kontor_type,
+        }
+    }
 }

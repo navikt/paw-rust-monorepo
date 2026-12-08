@@ -1,6 +1,7 @@
 pub(crate) mod docs;
 pub(crate) mod query_request;
 mod v1;
+mod v2;
 
 use crate::logic::security::policy::KartleggingPolicy;
 use axum::Router;
@@ -24,11 +25,14 @@ pub fn build_router(
         v1::kartlegging::routes(pg_pool.clone(), auth_state.clone(), policy.clone());
     let arbeidsledighet_v1_routes =
         v1::arbeidsledighet::routes(pg_pool.clone(), auth_state.clone(), policy.clone());
+    let arbeidsledighet_v2_routes =
+        v2::arbeidsledighet::routes(pg_pool.clone(), auth_state.clone(), policy.clone());
     let statistics_v1_routes = v1::statistics::routes(pg_pool.clone());
 
     health_routes
         .merge(docs_routes)
         .merge(kartlegging_v1_routes)
         .merge(arbeidsledighet_v1_routes)
+        .merge(arbeidsledighet_v2_routes)
         .merge(statistics_v1_routes)
 }

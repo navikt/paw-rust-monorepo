@@ -1,0 +1,20 @@
+### POST /api/v1/tilgang/person
+POST {{baseUrl}}/api/v1/tilgang/person
+Accept: application/json
+Content-Type: application/json
+
+{
+    "tilgang": "LESE",
+    "navIdent": "Z994498",
+    "identitetsnummer": "17868199474"
+}
+
+### POST /api/v1/tilgang/enhet
+POST {{baseUrl}}/api/v1/tilgang/enhet
+Accept: application/json
+Content-Type: application/json
+
+{
+    "navIdent": "Z994498",
+    "navEnhetId": "4154"
+}

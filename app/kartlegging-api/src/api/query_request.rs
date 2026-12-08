@@ -388,7 +388,7 @@ mod tests {
             .unwrap();
         let routes = [
             (
-                crate::api::v1::kartlegging::API_KARTLEGGING_PATH,
+                crate::api::v1::kartlegging::API_V1_KARTLEGGING_PATH,
                 crate::api::v1::kartlegging::routes(
                     pool.clone(),
                     state.clone(),
@@ -396,7 +396,7 @@ mod tests {
                 ),
             ),
             (
-                crate::api::v1::arbeidsledighet::API_ARBEIDSLEDIGHET_PATH,
+                crate::api::v1::arbeidsledighet::API_V1_ARBEIDSLEDIGHET_PATH,
                 crate::api::v1::arbeidsledighet::routes(
                     pool.clone(),
                     state.clone(),

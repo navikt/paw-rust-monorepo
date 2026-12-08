@@ -49,7 +49,7 @@ async fn test_send_messages() -> anyhow::Result<()> {
     //
     // tokio::time::sleep(Duration::from_millis(100)).await;
     //
-    // producer.send_start_oppfolgingsperioder(&data).await?;
+     producer.send_start_oppfolgingsperioder(&data).await?;
     //
     // tokio::time::sleep(Duration::from_millis(100)).await;
     //
