@@ -1,5 +1,5 @@
 use paw_rust_base::env::RuntimeEnv;
-use strum_macros::EnumIter;
+use strum::EnumIter;
 #[derive(Debug, PartialEq, Eq, Clone, Hash, EnumIter)]
 pub enum Topic {
     Periode,
