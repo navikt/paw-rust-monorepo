@@ -1,0 +1,11 @@
+# Nextest-konfigurasjon: https://nexte.st/docs/configuration/
+
+[test-groups]
+# Nextest kjører hver test i egen prosess, og postgres_testcontainer starter
+# én container per prosess. Gruppen begrenser hvor mange som kjører samtidig.
+postgres = { max-threads = 4 }
+
+[[profile.default.overrides]]
+# Alle tester i pakker som avhenger av postgres_testcontainer, direkte eller indirekte.
+filter = "rdeps(postgres_testcontainer)"
+test-group = "postgres"

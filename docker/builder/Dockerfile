@@ -7,7 +7,7 @@
 # denne fila og hvilken app som kokes. Endres noe av dette, peker app-bygget på
 # en annen tag, og workflowen bygger imaget på nytt. Et utdatert image kan
 # derfor ikke tas i bruk ved en feil.
-FROM clux/muslrust:1.98.0-stable@sha256:5fb7882c8a6be209729342039f9ca014143b8200d887b484c32a0d79e54d0f59 AS chef
+FROM clux/muslrust:1.100.1-stable@sha256:37ad3ccd7604bd664e2fa668bcdeedd8a024d7cc1414e0c49f33af3cde69124e AS chef
 WORKDIR /build
 # Versjonene pinnes fordi taggen til dette imaget er en hash av fila, ikke av
 # resultatet. Uten pinning kunne et gjenoppbygd image under samme tag fått

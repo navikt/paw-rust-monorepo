@@ -1,4 +1,4 @@
-FROM clux/muslrust:1.98.0-stable@sha256:5fb7882c8a6be209729342039f9ca014143b8200d887b484c32a0d79e54d0f59 AS chef
+FROM clux/muslrust:1.100.1-stable@sha256:37ad3ccd7604bd664e2fa668bcdeedd8a024d7cc1414e0c49f33af3cde69124e AS chef
 WORKDIR /build
 RUN cargo --version && cargo install --locked cargo-chef cargo-auditable
 # Må stå etter cargo install, ellers bygges verktøyene med crt-static, og før
