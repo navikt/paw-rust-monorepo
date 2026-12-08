@@ -29,22 +29,23 @@ pub fn routes(state: ViewerState) -> Router {
         .route("/tema", post(lagre_tema))
         .route("/static/app.css", get(css))
         .route("/static/tema.js", get(js))
+        .route("/static/historikk.js", get(historikk_js))
         .with_state(state)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Offsetkolonne {
-    #[default]
     Vis,
+    #[default]
     Skjult,
 }
 
 impl Offsetkolonne {
     pub fn query(self) -> &'static str {
         match self {
-            Self::Vis => "",
-            Self::Skjult => "?offsets=skjult",
+            Self::Vis => "?offsets=vis",
+            Self::Skjult => "",
         }
     }
 }
@@ -81,7 +82,7 @@ impl Default for Søkeparam {
             modus: "antall".into(),
             trace_id: String::new(),
             regex: String::new(),
-            offsetkolonne: Offsetkolonne::Vis,
+            offsetkolonne: Offsetkolonne::Skjult,
         }
     }
 }
@@ -247,6 +248,7 @@ async fn vis_offset(
     body: String,
 ) -> Result<Html<String>, StatusCode> {
     let mut param = normaliser_partisjon(Søkeparam::fra_skjema(&body)?)?;
+    param.offsetkolonne = Offsetkolonne::Vis;
     for topic in &param.topics {
         sjekk_topic(&state.gyldige_topics, topic)?;
     }
@@ -475,6 +477,13 @@ async fn js() -> impl axum::response::IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
         vis::TEMA_JS,
+    )
+}
+
+async fn historikk_js() -> impl axum::response::IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        vis::HISTORIKK_JS,
     )
 }
 
@@ -785,17 +794,17 @@ mod tests {
         let les = |uri: &str| {
             Query::<Visningsparam>::try_from_uri(&uri.parse().unwrap()).map(|q| q.0.offsets)
         };
-        assert_eq!(les("/").unwrap(), Offsetkolonne::Vis);
+        assert_eq!(les("/").unwrap(), Offsetkolonne::Skjult);
         assert_eq!(les("/?offsets=vis").unwrap(), Offsetkolonne::Vis);
         assert_eq!(les("/?offsets=skjult").unwrap(), Offsetkolonne::Skjult);
         assert!(les("/?offsets=ukjent").is_err());
     }
 
     #[tokio::test]
-    async fn temabytte_beholder_skjult_offsetkolonne() {
+    async fn temabytte_beholder_apen_offsetkolonne() {
         let response = lagre_tema(
             Query(Visningsparam {
-                offsets: Offsetkolonne::Skjult,
+                offsets: Offsetkolonne::Vis,
             }),
             Ok(Form(TemaSkjema {
                 tema: vis::Tema::Lys,
@@ -805,7 +814,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             response.headers().get(header::LOCATION).unwrap(),
-            "/?offsets=skjult"
+            "/?offsets=vis"
         );
     }
 

@@ -62,6 +62,9 @@ details.treff { padding: .4rem 1rem; margin: .3rem 0; }
 .record-metadata dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .treff h3 { margin: .75rem 0 .25rem; font-size: 1rem; }
 .treff > pre { margin: .25rem 0 .75rem; padding: .75rem; }
+.treff table { max-width: 100%; }
+.treff th { white-space: nowrap; }
+.treff td { overflow-wrap: anywhere; }
 summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 summary code { color: var(--dempet); }
 .topic { font-weight: bold; }
@@ -245,6 +248,15 @@ if (topicvalg) {
 }
 "#;
 
+/// Gjør POST-svar om til en GET-oppføring i historikken, så reload ikke ber om
+/// å sende skjemaet på nytt. Lastes `async` for å virke mens søket strømmer.
+pub const HISTORIKK_JS: &str = r#"if (location.pathname !== "/trace") {
+    const vis = location.pathname === "/offset"
+        || new URLSearchParams(location.search).get("offsets") === "vis";
+    history.replaceState(history.state, "", vis ? "/?offsets=vis" : "/");
+}
+"#;
+
 pub fn side(topics: &[String], p: &Søkeparam, tema: Tema) -> String {
     side_med_varsel(topics, p, tema, None, None)
 }
@@ -264,6 +276,7 @@ pub fn side_med_varsel(
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { "Kafka-viewer" }
                 link rel="stylesheet" href="/static/app.css";
+                script src="/static/historikk.js" async {}
                 script src="/static/tema.js" defer {}
             }
             body {
@@ -366,7 +379,7 @@ fn offsets_html(offsets: Option<&[TopicOffsets]>) -> Markup {
         aside.offsets aria-labelledby="offsets-tittel" {
             div.offsets-topp {
                 h2 id="offsets-tittel" { "Siste offset" }
-                button type="submit" form="sok-skjema" formaction="/?offsets=skjult" formnovalidate { "Skjul" }
+                button type="submit" form="sok-skjema" formaction="/" formnovalidate { "Skjul" }
             }
             @match offsets {
                 None => p { "Velg topics og trykk «Vis offset»." },
@@ -627,7 +640,10 @@ mod tests {
     #[test]
     fn offsetvisning_ligger_for_resultatene_i_strommet_start() {
         let topics = vec!["topic".to_string()];
-        let param = Søkeparam::default();
+        let param = Søkeparam {
+            offsetkolonne: Offsetkolonne::Vis,
+            ..Søkeparam::default()
+        };
         let offsets = offsets();
         let start = side_start(&topics, &param, Tema::Auto, Some(&offsets));
 
@@ -689,6 +705,12 @@ mod tests {
     }
 
     #[test]
+    fn laster_historikkskript_asynkront() {
+        let rendered = side(&[], &Søkeparam::default(), Tema::Auto);
+        assert!(rendered.contains("<script src=\"/static/historikk.js\" async></script>"));
+    }
+
+    #[test]
     fn bevarer_valgt_startpunkt() {
         let param = Søkeparam {
             startpunkt: "slutten".into(),
@@ -703,28 +725,26 @@ mod tests {
     }
 
     #[test]
-    fn skjult_offsetkolonne_holdes_i_query_og_vis_offset_apner_den() {
-        let skjult = Søkeparam {
-            offsetkolonne: Offsetkolonne::Skjult,
+    fn offsetkolonne_er_skjult_som_standard_og_apen_holdes_i_query() {
+        let skjult = side(&[], &Søkeparam::default(), Tema::Auto);
+        assert!(!skjult.contains("<aside"));
+        assert!(skjult.contains("class=\"oppsett uten-offsets\""));
+        assert!(skjult.contains("action=\"/sok\""));
+        assert!(skjult.contains("action=\"/tema\""));
+        assert!(skjult.contains("formaction=\"/\" formnovalidate>Avbryt"));
+        assert!(skjult.contains("formaction=\"/offset\" formnovalidate>Vis offset"));
+
+        let synlig = Søkeparam {
+            offsetkolonne: Offsetkolonne::Vis,
             ..Søkeparam::default()
         };
-        let rendered = side(&[], &skjult, Tema::Auto);
-        assert!(!rendered.contains("<aside"));
-        assert!(rendered.contains("class=\"oppsett uten-offsets\""));
-        assert!(rendered.contains("action=\"/sok?offsets=skjult\""));
-        assert!(rendered.contains("action=\"/tema?offsets=skjult\""));
-        assert!(rendered.contains("formaction=\"/?offsets=skjult\" formnovalidate>Avbryt"));
-        assert!(rendered.contains("formaction=\"/offset\" formnovalidate>Vis offset"));
-
-        let synlig = side(&[], &Søkeparam::default(), Tema::Auto);
-        assert!(synlig.contains("<aside"));
-        assert!(synlig.contains("class=\"oppsett\""));
-        assert!(synlig.contains("action=\"/sok\""));
-        assert!(
-            synlig.contains(
-                "form=\"sok-skjema\" formaction=\"/?offsets=skjult\" formnovalidate>Skjul"
-            )
-        );
+        let rendered = side(&[], &synlig, Tema::Auto);
+        assert!(rendered.contains("<aside"));
+        assert!(rendered.contains("class=\"oppsett\""));
+        assert!(rendered.contains("action=\"/sok?offsets=vis\""));
+        assert!(rendered.contains("action=\"/tema?offsets=vis\""));
+        assert!(rendered.contains("formaction=\"/?offsets=vis\" formnovalidate>Avbryt"));
+        assert!(rendered.contains("form=\"sok-skjema\" formaction=\"/\" formnovalidate>Skjul"));
     }
 
     #[test]

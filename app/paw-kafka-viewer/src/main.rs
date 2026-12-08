@@ -17,6 +17,7 @@ use paw_rust_base::{
 };
 use schema_registry_converter::async_impl::avro::AvroDecoder;
 use serde::Deserialize;
+use strum::IntoEnumIterator;
 use tokio::sync::Semaphore;
 use tracing::info;
 
@@ -43,19 +44,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let kafka_config: KafkaConfig = read_toml_config(read_config_file!("kafka_config.toml"))?;
     let topics_config: TopicsConfig = read_toml_config(read_config_file!("topics_config.toml"))?;
     let runtime = runtime_env();
-    let mut gyldige_topics: Vec<String> = [
-        Topic::Periode,
-        Topic::Opplysninger,
-        Topic::Profilering,
-        Topic::PaaVegneAv,
-        Topic::Bekreftelse,
-        Topic::Hendelselogg,
-        Topic::BekreftelseHendelseLogg,
-        Topic::Egenvurdering,
-    ]
-    .iter()
-    .map(|topic| topics::get_topic(&runtime, topic).to_owned())
-    .collect();
+    let mut gyldige_topics: Vec<String> = Topic::iter()
+        .map(|topic| topics::get_topic(&runtime, &topic).to_owned())
+        .collect();
     gyldige_topics.extend(topics_config.ekstra_topics);
     gyldige_topics.sort();
     gyldige_topics.dedup();
