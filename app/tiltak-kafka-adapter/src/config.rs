@@ -180,19 +180,19 @@ mod tests {
     }
 
     #[test]
-    fn kvote_fordeler_rader_over_synk_interval() {
+    fn batch_size_fordeler_rader_over_synk_interval() {
         let config = config(Duration::from_mins(10), Duration::from_hours(12), 1.2, 100);
         assert_eq!(config.batch_size(200_000), 3334);
     }
 
     #[test]
-    fn kvote_rundes_opp() {
+    fn batch_size_rundes_opp() {
         let config = config(Duration::from_mins(10), Duration::from_hours(12), 1.0, 1);
         assert_eq!(config.batch_size(73), 2);
     }
 
     #[test]
-    fn kvote_er_minst_batch_size() {
+    fn batch_size_er_minst_batch_min_size() {
         let config = config(Duration::from_mins(1), Duration::from_mins(10), 1.2, 10);
         assert_eq!(config.batch_size(0), 10);
         assert_eq!(config.batch_size(5), 10);

@@ -24,15 +24,9 @@ spec:
     - name: PGSSLKEY
       value: "$(DB_TILTAK_SSLKEY)"
     - name: BATCH_AKTIVERT
-      value: "false"
-    - name: BATCH_MIN_SIZE
-      value: "1000"
-    - name: BATCH_TASK_INTERVAL
-      value: "PT15M"
-    - name: BATCH_TASK_GRACE_TIME
-      value: "PT5M"
+      value: "true"
     - name: BATCH_SYNK_INTERVAL
-      value: "PT6H"
+      value: "PT12H"
   replicas:
     min: 2
     max: 2
