@@ -1,15 +1,15 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serializer, de};
+use time::OffsetDateTime;
 
-pub fn serialize<S>(dt: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>
+pub fn serialize<S>(dt: &OffsetDateTime, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
-    let timestamp = dt.timestamp() as f64 + (dt.timestamp_subsec_nanos() as f64 / 1_000_000_000.0);
+    let timestamp = dt.unix_timestamp() as f64 + (dt.nanosecond() as f64 / 1_000_000_000.0);
     serializer.serialize_f64(timestamp)
 }
 
-pub fn deserialize<'de, D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
+pub fn deserialize<'de, D>(deserializer: D) -> Result<OffsetDateTime, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -22,16 +22,22 @@ where
 
     match Timestamp::deserialize(deserializer)? {
         Timestamp::Millis(millis) => {
-            let secs = millis / 1000;
-            let nanos = ((millis % 1000) * 1_000_000) as u32;
-            DateTime::from_timestamp(secs, nanos)
-                .ok_or_else(|| de::Error::custom("Invalid timestamp"))
+            ::types::time::from_unix_millis(millis).map_err(de::Error::custom)
         }
         Timestamp::Seconds(secs) => {
-            let sec = secs.trunc() as i64;
-            let nanos = ((secs.fract() * 1_000_000_000.0).round() as u32).min(999_999_999);
-            DateTime::from_timestamp(sec, nanos)
-                .ok_or_else(|| de::Error::custom("Invalid timestamp"))
+            if !secs.is_finite() {
+                return Err(de::Error::custom("Invalid timestamp"));
+            }
+
+            let whole_seconds = secs.floor();
+            if whole_seconds < i64::MIN as f64 || whole_seconds >= i64::MAX as f64 {
+                return Err(de::Error::custom("Invalid timestamp"));
+            }
+
+            let whole_seconds = whole_seconds as i64;
+            let nanoseconds = ((secs - whole_seconds as f64) * 1_000_000_000.0).round() as i128;
+            let timestamp_nanos = i128::from(whole_seconds) * 1_000_000_000 + nanoseconds;
+            OffsetDateTime::from_unix_timestamp_nanos(timestamp_nanos).map_err(de::Error::custom)
         }
     }
 }

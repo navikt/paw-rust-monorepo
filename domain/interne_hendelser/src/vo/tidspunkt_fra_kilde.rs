@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use super::{AvviksType, unix_timestamp};
 
@@ -7,6 +7,6 @@ use super::{AvviksType, unix_timestamp};
 #[serde(rename_all = "camelCase")]
 pub struct TidspunktFraKilde {
     #[serde(with = "unix_timestamp")]
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
     pub avviks_type: AvviksType,
 }

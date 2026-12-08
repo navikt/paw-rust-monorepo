@@ -3,7 +3,6 @@ use std::future::Future;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use chrono::DateTime;
 use futures::stream::FuturesUnordered;
 use futures::{FutureExt, StreamExt};
 use prometheus::{
@@ -203,8 +202,11 @@ fn record_message_receive_span(wrapper: &MessageWrapper) {
             .message
             .timestamp()
             .to_millis()
-            .and_then(DateTime::from_timestamp_millis)
-            .map(|dt| dt.to_rfc3339())
+            .and_then(|timestamp_ms| {
+                ::types::time::from_unix_millis(timestamp_ms)
+                    .ok()
+                    .map(::types::time::format_rfc3339_offset)
+            })
             .unwrap_or_else(|| "unknown".to_string()),
     );
 }

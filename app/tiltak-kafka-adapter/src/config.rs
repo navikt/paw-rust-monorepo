@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use mulighetsrommet_client::config::MulighetsrommetClientConfig;
 use paw_kafka::kafka_config::KafkaConfig;
 use paw_key_gen_client::config::PawKeyGenClientConfig;
@@ -12,6 +11,7 @@ use serde::Deserialize;
 use serde_env_field::{EnvField, env_field_wrap};
 use std::time::Duration;
 use texas_client::config::TokenClientConfig;
+use time::OffsetDateTime;
 
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -47,12 +47,12 @@ pub struct SynkConfig {
 }
 
 impl SynkConfig {
-    pub fn synk_interval_grensed(&self) -> anyhow::Result<DateTime<Utc>> {
-        Ok(Utc::now() - chrono::Duration::from_std(self.synk_interval)?)
+    pub fn synk_interval_grensed(&self) -> anyhow::Result<OffsetDateTime> {
+        Ok(OffsetDateTime::now_utc() - time::Duration::try_from(self.synk_interval)?)
     }
 
-    pub fn aktiv_timeout_grensed(&self) -> anyhow::Result<DateTime<Utc>> {
-        Ok(Utc::now() - chrono::Duration::from_std(self.aktiv_timeout)?)
+    pub fn aktiv_timeout_grensed(&self) -> anyhow::Result<OffsetDateTime> {
+        Ok(OffsetDateTime::now_utc() - time::Duration::try_from(self.aktiv_timeout)?)
     }
 
     pub fn batch_size(&self, row_count: i64) -> i64 {

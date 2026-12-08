@@ -19,9 +19,9 @@ use crate::leesah::opplysninger::telefonnummer::Telefonnummer;
 use crate::leesah::opplysninger::utflytting::UtflyttingFraNorge;
 use crate::leesah::opplysninger::verge::VergemaalEllerFremtidsfullmakt;
 use crate::leesah::{Endringstype, Opplysningstype};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_with::{TimestampMilliSeconds, serde_as};
+use time::OffsetDateTime;
 
 #[serde_as]
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -31,7 +31,7 @@ pub struct Personhendelse {
     pub personidenter: Vec<String>,
     pub master: String,
     #[serde_as(as = "TimestampMilliSeconds<i64>")]
-    pub opprettet: DateTime<Utc>,
+    pub opprettet: OffsetDateTime,
     pub opplysningstype: Opplysningstype,
     pub endringstype: Endringstype,
     pub tidligere_hendelse_id: Option<String>,
@@ -152,7 +152,7 @@ pub(crate) mod tests {
             hendelse_id: Uuid::new_v4().to_string(),
             personidenter: vec!["01017012345".to_string()],
             master: "FREG".to_string(),
-            opprettet: DateTime::<Utc>::from_timestamp_millis(1_700_000_000_000).unwrap(),
+            opprettet: OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap(),
             opplysningstype: Opplysningstype::NavnV1,
             endringstype: Endringstype::Opprettet,
             tidligere_hendelse_id: None,

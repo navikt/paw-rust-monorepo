@@ -1,10 +1,10 @@
-use chrono::Utc;
 use pdl_hendelser::leesah::opplysninger::bostedsadresse::Bostedsadresse;
 use pdl_hendelser::leesah::opplysninger::common::adresse::{
     Koordinater, Matrikkeladresse, Vegadresse,
 };
 use pdl_hendelser::leesah::opplysninger::navn::Navn;
 use pdl_hendelser::leesah::{Endringstype, Opplysningstype, Personhendelse};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub fn create_dummy_personhendelse_navn(
@@ -16,7 +16,7 @@ pub fn create_dummy_personhendelse_navn(
         hendelse_id: Uuid::new_v4().to_string(),
         personidenter: personidenter.iter().map(|&s| s.to_string()).collect(),
         master: "FREG".to_string(),
-        opprettet: Utc::now(),
+        opprettet: OffsetDateTime::now_utc(),
         opplysningstype: Opplysningstype::NavnV1,
         endringstype,
         tidligere_hendelse_id: None,
@@ -52,7 +52,7 @@ pub fn create_dummy_personhendelse_bostedsadresse(
         hendelse_id: Uuid::new_v4().to_string(),
         personidenter: personidenter.iter().map(|&s| s.to_string()).collect(),
         master: "FREG".to_string(),
-        opprettet: Utc::now(),
+        opprettet: OffsetDateTime::now_utc(),
         opplysningstype: Opplysningstype::BostedsadresseV1,
         endringstype,
         tidligere_hendelse_id: None,

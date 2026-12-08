@@ -2,10 +2,10 @@ use crate::domain::hendelse_logg_status::HendelseLoggStatus::{
     EksternOppgaveFerdigstilt, EksternOppgaveOpprettet,
 };
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use prometheus::{GaugeVec, register_gauge_vec};
 use sqlx::{FromRow, Postgres, Transaction};
 use std::sync::LazyLock;
+use time::OffsetDateTime;
 
 static SAKSBEHANDLINGSTID: LazyLock<GaugeVec> = LazyLock::new(|| {
     register_gauge_vec!(
@@ -17,7 +17,7 @@ static SAKSBEHANDLINGSTID: LazyLock<GaugeVec> = LazyLock::new(|| {
 });
 
 pub async fn oppdater(
-    fra_tidspunkt: DateTime<Utc>,
+    fra_tidspunkt: OffsetDateTime,
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<()> {
     let saksbehandlingstider_per_uke =
@@ -40,7 +40,7 @@ struct SaksbehandlingstidPerUke {
 }
 
 async fn hent_saksbehandlingstid_per_uke(
-    fra_tidspunkt: DateTime<Utc>,
+    fra_tidspunkt: OffsetDateTime,
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<Vec<SaksbehandlingstidPerUke>> {
     let rader = sqlx::query_as::<_, SaksbehandlingstidPerUke>(
@@ -83,8 +83,8 @@ mod tests {
     use crate::domain::oppgave_status::OppgaveStatus::Ubehandlet;
     use crate::domain::oppgave_type::OppgaveType::{AvvistUnder18, VurderOppholdsstatus};
     use anyhow::Result;
-    use chrono::{Datelike, Duration, Utc};
     use postgres_testcontainer::postgres::setup_postgres_container;
+    use time::{Duration, OffsetDateTime};
     use types::arbeidssoeker_id::ArbeidssoekerId;
     use types::identitetsnummer::Identitetsnummer;
     use uuid::Uuid;
@@ -99,14 +99,14 @@ mod tests {
         let mut tx = pg_pool.begin().await?;
 
         // Bruk relative tidspunkter så testen ikke utdateres
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let cutoff = now - Duration::weeks(29);
 
         // Uke 1 (for ~2 uker siden): AvvistUnder18 A (2 dager) og B (4 dager) → snitt 3 dager
         let uke1_mandag = {
             let d = now - Duration::weeks(2);
             // Trunkér til mandag for konsistens
-            d - Duration::days(d.weekday().num_days_from_monday() as i64)
+            d - Duration::days(d.weekday().number_days_from_monday() as i64)
         };
         let opprettet_a = uke1_mandag + Duration::hours(8);
         let ferdigstilt_a = opprettet_a + Duration::days(2);
@@ -187,7 +187,7 @@ mod tests {
         // Uke 2 (for ~1 uke siden): AvvistUnder18 med retry — skal bruke MIN tidspunkt
         let uke2_mandag = {
             let d = now - Duration::weeks(1);
-            d - Duration::days(d.weekday().num_days_from_monday() as i64)
+            d - Duration::days(d.weekday().number_days_from_monday() as i64)
         };
         let opprettet_retry_forste = uke2_mandag + Duration::hours(8);
         let opprettet_retry_andre = opprettet_retry_forste + Duration::hours(1);
@@ -281,7 +281,7 @@ mod tests {
                     .filter(|x| x.type_ == AvvistUnder18.to_string())
                     .count()
                     == 2
-                    || r.gjennomsnitt_sekunder != Duration::days(1).num_seconds() as f64
+                    || r.gjennomsnitt_sekunder != Duration::days(1).whole_seconds() as f64
             });
         assert!(uke1_avvist.is_some(), "Skal ha AvvistUnder18-rad");
 
@@ -302,13 +302,13 @@ mod tests {
         assert_eq!(vurder_rader.len(), 1, "Skal ha én VurderOppholdsstatus-rad");
         assert_eq!(
             vurder_rader[0].gjennomsnitt_sekunder,
-            Duration::days(1).num_seconds() as f64
+            Duration::days(1).whole_seconds() as f64
         );
 
         let uke2_avvist = avvist_rader
             .iter()
             .find(|r| {
-                (r.gjennomsnitt_sekunder - Duration::days(1).num_seconds() as f64).abs() < 1.0
+                (r.gjennomsnitt_sekunder - Duration::days(1).whole_seconds() as f64).abs() < 1.0
             })
             .expect("Skal ha uke2 AvvistUnder18 med ~1 dag saksbehandlingstid");
         let _ = uke2_avvist;

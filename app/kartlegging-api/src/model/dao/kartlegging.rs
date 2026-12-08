@@ -1,23 +1,23 @@
-use chrono::{DateTime, Utc};
 use sqlx::{FromRow, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, FromRow)]
 pub(crate) struct KartleggingRow {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
-    pub arbeidssoeker_fra: DateTime<Utc>,
-    pub arbeidssoeker_til: Option<DateTime<Utc>>,
-    pub arbeidsledig_fra: Option<DateTime<Utc>>,
+    pub arbeidssoeker_fra: OffsetDateTime,
+    pub arbeidssoeker_til: Option<OffsetDateTime>,
+    pub arbeidsledig_fra: Option<OffsetDateTime>,
 }
 
 impl KartleggingRow {
     pub fn new(
         periode_id: Uuid,
         arbeidssoeker_id: i64,
-        arbeidssoeker_fra: DateTime<Utc>,
-        arbeidssoeker_til: Option<DateTime<Utc>>,
-        arbeidsledig_fra: Option<DateTime<Utc>>,
+        arbeidssoeker_fra: OffsetDateTime,
+        arbeidssoeker_til: Option<OffsetDateTime>,
+        arbeidsledig_fra: Option<OffsetDateTime>,
     ) -> Self {
         Self {
             periode_id,
@@ -102,7 +102,7 @@ pub async fn insert<'a>(
     .bind(&row.arbeidssoeker_fra)
     .bind(&row.arbeidssoeker_til)
     .bind(&row.arbeidsledig_fra)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -113,8 +113,8 @@ pub async fn insert<'a>(
 pub async fn update<'a>(
     tx: &mut Transaction<'_, Postgres>,
     periode_id: &'a Uuid,
-    arbeidssoeker_til: &'a Option<DateTime<Utc>>,
-    arbeidsledig_fra: &'a Option<DateTime<Utc>>,
+    arbeidssoeker_til: &'a Option<OffsetDateTime>,
+    arbeidsledig_fra: &'a Option<OffsetDateTime>,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Update kartlegging");
     let result = sqlx::query(
@@ -129,7 +129,7 @@ pub async fn update<'a>(
     .bind(periode_id)
     .bind(arbeidssoeker_til)
     .bind(arbeidsledig_fra)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())

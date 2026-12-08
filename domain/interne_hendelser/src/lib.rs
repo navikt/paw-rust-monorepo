@@ -142,8 +142,15 @@ mod tests {
         match hendelse {
             InterneHendelser::Startet(startet) => {
                 assert_eq!(startet.id, 42);
-                assert_eq!(startet.metadata.tidspunkt.timestamp(), 1770897349);
-                assert_eq!(startet.metadata.tidspunkt.timestamp_millis(), 1770897349999);
+                assert_eq!(startet.metadata.tidspunkt.unix_timestamp(), 1770897349);
+                assert_eq!(
+                    startet
+                        .metadata
+                        .tidspunkt
+                        .unix_timestamp_nanos()
+                        .div_euclid(1_000_000),
+                    1770897349999
+                );
             }
             _ => panic!("Expected Startet variant"),
         }

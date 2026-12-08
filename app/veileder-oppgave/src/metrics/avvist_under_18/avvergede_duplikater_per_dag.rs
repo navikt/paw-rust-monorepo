@@ -1,10 +1,10 @@
 use crate::domain::hendelse_logg_status::HendelseLoggStatus::OppgaveFinnesAllerede;
 use crate::domain::oppgave_type::OppgaveType;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use prometheus::{GaugeVec, register_gauge_vec};
 use sqlx::{FromRow, Postgres, Transaction};
 use std::sync::LazyLock;
+use time::OffsetDateTime;
 
 static AVVERGEDE_DUPLIKATER_PER_DAG: LazyLock<GaugeVec> = LazyLock::new(|| {
     register_gauge_vec!(
@@ -16,7 +16,7 @@ static AVVERGEDE_DUPLIKATER_PER_DAG: LazyLock<GaugeVec> = LazyLock::new(|| {
 });
 
 pub async fn oppdater(
-    fra_tidspunkt: DateTime<Utc>,
+    fra_tidspunkt: OffsetDateTime,
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<()> {
     let rader = hent_avvergede_duplikater_per_dag(fra_tidspunkt, transaction).await?;
@@ -36,7 +36,7 @@ struct AvvergedeDuplikaterPerDag {
 }
 
 async fn hent_avvergede_duplikater_per_dag(
-    fra_tidspunkt: DateTime<Utc>,
+    fra_tidspunkt: OffsetDateTime,
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<Vec<AvvergedeDuplikaterPerDag>> {
     let vis_siste_dager: i64 = 30;
@@ -73,8 +73,8 @@ mod tests {
     use crate::domain::oppgave_status::OppgaveStatus::Ubehandlet;
     use crate::domain::oppgave_type::OppgaveType::{AvvistUnder18, VurderOppholdsstatus};
     use anyhow::Result;
-    use chrono::{Duration, TimeZone, Utc};
     use postgres_testcontainer::postgres::setup_postgres_container;
+    use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time};
     use types::arbeidssoeker_id::ArbeidssoekerId;
     use types::identitetsnummer::Identitetsnummer;
     use uuid::Uuid;
@@ -95,12 +95,12 @@ mod tests {
             vec![],
             ArbeidssoekerId(1),
             Identitetsnummer::new("12345678901".to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         let avvist_oppgave_id = lagre_oppgave(&avvist_oppgave, &mut tx).await?;
-        let første_dag = Utc.with_ymd_and_hms(2026, 3, 15, 10, 0, 0).unwrap();
+        let første_dag = utc(2026, 3, 15, 10, 0, 0);
         let andre_dag = første_dag + Duration::days(1);
-        let tidspunkt_før_cutoff = Utc.with_ymd_and_hms(2026, 3, 9, 0, 0, 0).unwrap();
+        let tidspunkt_før_cutoff = utc(2026, 3, 9, 0, 0, 0);
 
         for tidspunkt in [første_dag, første_dag, andre_dag, tidspunkt_før_cutoff] {
             oppdater_hendelse_logg(
@@ -128,7 +128,7 @@ mod tests {
             vec![],
             ArbeidssoekerId(2),
             Identitetsnummer::new("12345678902".to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         let vurder_oppgave_id = lagre_oppgave(&vurder_oppgave, &mut tx).await?;
         oppdater_hendelse_logg(
@@ -141,7 +141,7 @@ mod tests {
         tx.commit().await?;
 
         let mut tx = pg_pool.begin().await?;
-        let cutoff = Utc.with_ymd_and_hms(2026, 3, 10, 0, 0, 0).unwrap();
+        let cutoff = utc(2026, 3, 10, 0, 0, 0);
         let rader = hent_avvergede_duplikater_per_dag(cutoff, &mut tx).await?;
 
         assert_eq!(
@@ -156,5 +156,10 @@ mod tests {
         assert_eq!(avvergede_duplikater_andre_dag.antall, 1);
 
         Ok(())
+    }
+
+    fn utc(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> OffsetDateTime {
+        let date = Date::from_calendar_date(year, Month::try_from(month).unwrap(), day).unwrap();
+        PrimitiveDateTime::new(date, Time::from_hms(hour, minute, second).unwrap()).assume_utc()
     }
 }

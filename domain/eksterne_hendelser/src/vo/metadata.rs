@@ -1,11 +1,11 @@
 use crate::vo::bruker::Bruker;
 use crate::vo::tidspunkt_fra_kilde::TidspunktFraKilde;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_with::{TimestampMilliSeconds, serde_as};
+use time::OffsetDateTime;
 
 pub trait Metadata {
-    fn tidspunkt(&self) -> &DateTime<Utc>;
+    fn tidspunkt(&self) -> &OffsetDateTime;
     fn utfoert_av(&self) -> &Bruker;
     fn kilde(&self) -> &str;
     fn aarsak(&self) -> &str;
@@ -17,7 +17,7 @@ pub trait Metadata {
 #[serde(rename_all = "camelCase")]
 pub struct MainMetadata {
     #[serde_as(as = "TimestampMilliSeconds<i64>")]
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
     pub utfoert_av: Bruker,
     pub kilde: String,
     pub aarsak: String,
@@ -29,14 +29,14 @@ pub struct MainMetadata {
 #[serde(rename_all = "camelCase")]
 pub struct BekreftelseMetadata {
     #[serde_as(as = "TimestampMilliSeconds<i64>")]
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
     pub utfoert_av: Bruker,
     pub kilde: String,
     pub aarsak: String,
 }
 
 impl Metadata for MainMetadata {
-    fn tidspunkt(&self) -> &DateTime<Utc> {
+    fn tidspunkt(&self) -> &OffsetDateTime {
         &self.tidspunkt
     }
 
@@ -58,7 +58,7 @@ impl Metadata for MainMetadata {
 }
 
 impl Metadata for BekreftelseMetadata {
-    fn tidspunkt(&self) -> &DateTime<Utc> {
+    fn tidspunkt(&self) -> &OffsetDateTime {
         &self.tidspunkt
     }
 

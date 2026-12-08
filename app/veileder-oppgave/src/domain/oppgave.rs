@@ -3,7 +3,7 @@ use crate::domain::hendelse_logg_entry::HendelseLoggEntry;
 use crate::domain::oppgave_id::OppgaveId;
 use crate::domain::oppgave_status::OppgaveStatus;
 use crate::domain::oppgave_type::OppgaveType;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use types::arbeidssoeker_id::ArbeidssoekerId;
 use types::identitetsnummer::Identitetsnummer;
 use uuid::Uuid;
@@ -18,7 +18,7 @@ pub struct Oppgave {
     pub arbeidssoeker_id: ArbeidssoekerId,
     pub identitetsnummer: Identitetsnummer,
     pub ekstern_oppgave_id: Option<EksternOppgaveId>,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
     pub hendelse_logg: Vec<HendelseLoggEntry>,
 }
 
@@ -34,7 +34,7 @@ impl Oppgave {
         opplysninger: Vec<String>,
         arbeidssoeker_id: ArbeidssoekerId,
         identitetsnummer: Identitetsnummer,
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
     ) -> Self {
         Self {
             id: None,
@@ -59,7 +59,7 @@ impl Oppgave {
         arbeidssoeker_id: ArbeidssoekerId,
         identitetsnummer: Identitetsnummer,
         ekstern_oppgave_id: Option<EksternOppgaveId>,
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
         hendelse_logg: Vec<HendelseLoggEntry>,
     ) -> Self {
         Self {

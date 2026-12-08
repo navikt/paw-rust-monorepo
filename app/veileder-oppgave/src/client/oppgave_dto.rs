@@ -1,6 +1,6 @@
 use crate::client::opprett_oppgave_request::PrioritetV1;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,11 +46,14 @@ pub struct OppgaveDto {
     pub frist_ferdigstillelse: Option<String>,
     pub aktiv_dato: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub opprettet_tidspunkt: Option<DateTime<Utc>>,
+    #[serde(default, with = "::types::time::optional_utc")]
+    pub opprettet_tidspunkt: Option<OffsetDateTime>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ferdigstilt_tidspunkt: Option<DateTime<Utc>>,
+    #[serde(default, with = "::types::time::optional_utc")]
+    pub ferdigstilt_tidspunkt: Option<OffsetDateTime>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub endret_tidspunkt: Option<DateTime<Utc>>,
+    #[serde(default, with = "::types::time::optional_utc")]
+    pub endret_tidspunkt: Option<OffsetDateTime>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bruker: Option<BrukerDto>,
 }

@@ -3,15 +3,16 @@ use crate::model::dto::egenvurdering::Egenvurdering;
 use crate::model::dto::opplysninger::Opplysninger;
 use crate::model::dto::periode::Periode;
 use crate::model::dto::profilering::{Profilering, ProfilertTil};
-use chrono::{DateTime, Utc};
 use serde::Serialize;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ledighetsperiode {
-    pub ledig_siden: Option<DateTime<Utc>>,
+    #[serde(default, with = "::types::time::optional_utc")]
+    pub ledig_siden: Option<OffsetDateTime>,
     pub periode: Option<Periode>,
     pub opplysninger: Option<Opplysninger>,
     pub profilering: Option<Profilering>,
@@ -25,9 +26,12 @@ pub struct Ledighetsperiode {
 #[serde(rename_all = "camelCase")]
 pub struct LedighetsperiodeKompakt {
     pub periode_id: Uuid,
-    pub ledig_siden: Option<DateTime<Utc>>,
-    pub periode_startet: DateTime<Utc>,
-    pub periode_avsluttet: Option<DateTime<Utc>>,
+    #[serde(default, with = "::types::time::optional_utc")]
+    pub ledig_siden: Option<OffsetDateTime>,
+    #[serde(with = "::types::time::utc")]
+    pub periode_startet: OffsetDateTime,
+    #[serde(default, with = "::types::time::optional_utc")]
+    pub periode_avsluttet: Option<OffsetDateTime>,
     pub egenvurdert_til: Option<ProfilertTil>,
     pub bekreftelse_har_jobbet: Option<bool>,
     pub bekreftelse_vil_fortsette: Option<bool>,

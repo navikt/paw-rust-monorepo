@@ -1,7 +1,7 @@
 use crate::features::innlesing::metadata::record_metadata_id::RecordMetadataId;
-use chrono::{DateTime, Utc};
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow, PgConnection, Row};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::features::innlesing::metadata::arbeidssoeker_id::ArbeidssoekerId;
@@ -30,7 +30,7 @@ pub struct RecordMetadata {
     pub arbeidssoeker_id: Option<ArbeidssoekerId>,
     pub identitetsnummer: Option<String>,
     pub utfoert: Option<Utfoert>,
-    pub derived_at: DateTime<Utc>,
+    pub derived_at: OffsetDateTime,
 }
 
 impl std::fmt::Debug for RecordMetadata {

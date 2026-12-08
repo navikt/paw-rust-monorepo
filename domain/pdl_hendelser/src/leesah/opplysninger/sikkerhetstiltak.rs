@@ -1,7 +1,7 @@
 use avro_types::date::EpochDate;
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use time::Date;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,7 +19,7 @@ pub struct Sikkerhetstiltak {
     pub tiltakstype: String,
     pub beskrivelse: String,
     #[serde_as(as = "EpochDate")]
-    pub gyldig_fom: NaiveDate,
+    pub gyldig_fom: Date,
     #[serde_as(as = "EpochDate")]
-    pub gyldig_tom: NaiveDate,
+    pub gyldig_tom: Date,
 }

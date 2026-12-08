@@ -1,8 +1,8 @@
 use crate::model::parse::{EnumTypeParseError, enum_type_not_found};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use strum::{AsRefStr, EnumString};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Serialize)]
@@ -10,7 +10,8 @@ use uuid::Uuid;
 pub struct Profilering {
     pub id: Uuid,
     pub profilert_til: ProfilertTil,
-    pub tidspunkt: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub tidspunkt: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, EnumString, AsRefStr)]

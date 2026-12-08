@@ -5,12 +5,13 @@ edition.workspace = true
 
 [features]
 default = ["hwm"]
-hwm = ["dep:paw_observability", "dep:log", "dep:sqlx", "dep:futures", "dep:anyhow", "dep:tracing", "dep:prometheus", "dep:tracing-opentelemetry", "dep:tokio", "dep:chrono"]
-signing = ["dep:paw_team_logs", "dep:p256", "dep:base64", "dep:chrono", "dep:zeroize"]
+hwm = ["dep:paw_observability", "dep:log", "dep:sqlx", "dep:futures", "dep:anyhow", "dep:tracing", "dep:prometheus", "dep:tracing-opentelemetry", "dep:tokio", "dep:time"]
+signing = ["dep:paw_team_logs", "dep:p256", "dep:base64", "dep:time", "dep:zeroize"]
 producer = ["dep:tracing", "dep:tracing-opentelemetry"]
 
 [dependencies]
 paw_rust_base = { path = "../paw_rust_base" }
+types = { path = "../../domain/types" }
 paw_team_logs = { path = "../paw_team_logs", optional = true }
 paw_observability = { path = "../paw_observability", default-features = false, optional = true }
 
@@ -29,7 +30,7 @@ tracing = { workspace = true, optional = true }
 prometheus = { workspace = true, optional = true }
 tracing-opentelemetry = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
-chrono = { workspace = true, optional = true }
+time = { workspace = true, optional = true }
 p256 = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
@@ -65,6 +66,7 @@ required-features = ["hwm"]
 [dev-dependencies]
 paw_test = { path = "../paw_test" }
 serde-env-field = { workspace = true }
+serde_json = { workspace = true }
 postgres_testcontainer = { path = "../../test/postgres_testcontainer" }
 tokio = { workspace = true, features = ["test-util"] }
 sqlx = { workspace = true }

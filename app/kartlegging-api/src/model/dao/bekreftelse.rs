@@ -1,29 +1,29 @@
-use chrono::{DateTime, Utc};
 use sqlx::{FromRow, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, FromRow)]
 pub(crate) struct BekreftelseRow {
     pub id: Uuid,
     pub periode_id: Uuid,
-    pub gjelder_fra: DateTime<Utc>,
-    pub gjelder_til: DateTime<Utc>,
+    pub gjelder_fra: OffsetDateTime,
+    pub gjelder_til: OffsetDateTime,
     pub har_jobbet: bool,
     pub vil_fortsette: bool,
     pub bekreftelsesloesning: String,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
 }
 
 impl BekreftelseRow {
     pub fn new(
         id: Uuid,
         periode_id: Uuid,
-        gjelder_fra: DateTime<Utc>,
-        gjelder_til: DateTime<Utc>,
+        gjelder_fra: OffsetDateTime,
+        gjelder_til: OffsetDateTime,
         har_jobbet: bool,
         vil_fortsette: bool,
         bekreftelsesloesning: String,
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
     ) -> Self {
         Self {
             id,
@@ -139,7 +139,7 @@ pub async fn insert<'a>(
     .bind(&row.vil_fortsette)
     .bind(&row.bekreftelsesloesning)
     .bind(&row.tidspunkt)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -173,7 +173,7 @@ pub async fn update<'a>(
     .bind(&row.vil_fortsette)
     .bind(&row.bekreftelsesloesning)
     .bind(&row.tidspunkt)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())

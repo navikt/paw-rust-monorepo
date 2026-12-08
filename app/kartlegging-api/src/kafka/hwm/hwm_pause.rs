@@ -7,11 +7,12 @@ use rdkafka::topic_partition_list::TopicPartitionList;
 use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
 use std::time::Duration;
+use time::OffsetDateTime;
 
 pub struct PausedHwm {
     pub topic: String,
     pub partition: i32,
-    pub since: chrono::DateTime<chrono::Utc>,
+    pub since: OffsetDateTime,
 }
 
 pub async fn pause_and_seek(
@@ -64,10 +65,10 @@ pub async fn resume_all(
         return Ok(());
     }
     consumer.resume(&tpl)?;
-    let now = chrono::Utc::now();
+    let now = OffsetDateTime::now_utc();
     for row in &owned_paused {
-        let paused_for = (now - row.status_timestamp)
-            .to_std()
+        let paused_for: Duration = (now - row.status_timestamp)
+            .try_into()
             .unwrap_or(Duration::ZERO);
         crate::logic::metrics::kafka_metrics::record_partition_resumed(
             &row.topic,

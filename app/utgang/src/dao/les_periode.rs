@@ -1,5 +1,6 @@
 use std::num::NonZeroU16;
 
+use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 use types::arbeidssoekerperiode_id::ArbeidssoekerperiodeId;
 
 use super::{periode_rad::PeriodeRad, tilstand::Tilstand};
@@ -7,7 +8,7 @@ use super::{periode_rad::PeriodeRad, tilstand::Tilstand};
 pub async fn oppdater_periode(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     id: ArbeidssoekerperiodeId,
-    sist_oppdatert: chrono::DateTime<chrono::Utc>,
+    sist_oppdatert: OffsetDateTime,
     trenger_kontroll: bool,
     tilstand: Option<Tilstand>,
 ) -> Result<(), sqlx::Error> {
@@ -20,7 +21,10 @@ pub async fn oppdater_periode(
            SET sist_oppdatert = $1, trenger_kontroll = $2, tilstand = COALESCE($3, tilstand)
            WHERE id = $4"#,
     )
-    .bind(sist_oppdatert.naive_utc())
+    .bind({
+        let utc = sist_oppdatert.to_offset(UtcOffset::UTC);
+        PrimitiveDateTime::new(utc.date(), utc.time())
+    })
     .bind(trenger_kontroll)
     .bind(&tilstand_json)
     .bind(id.0)
@@ -31,7 +35,7 @@ pub async fn oppdater_periode(
 
 pub async fn hent_utdaterte_perioder(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    foer: chrono::DateTime<chrono::Utc>,
+    foer: OffsetDateTime,
     limit: NonZeroU16,
 ) -> Result<Vec<PeriodeRad>, sqlx::Error> {
     sqlx::query_as(
@@ -40,7 +44,10 @@ pub async fn hent_utdaterte_perioder(
            WHERE sist_oppdatert < $1 AND trenger_kontroll = false
            LIMIT $2"#,
     )
-    .bind(foer.naive_utc())
+    .bind({
+        let utc = foer.to_offset(UtcOffset::UTC);
+        PrimitiveDateTime::new(utc.date(), utc.time())
+    })
     .bind(limit.get() as i64)
     .fetch_all(&mut **tx)
     .await

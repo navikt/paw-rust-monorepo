@@ -1,12 +1,12 @@
 use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
 use errors::access::AccessError;
 use errors::auth::OAuthError;
 use errors::database::DatabaseError;
 use errors::validation::ValidationError;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -20,7 +20,8 @@ pub struct ProblemDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     pub instance: String,
-    pub timestamp: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub timestamp: OffsetDateTime,
 }
 
 impl ProblemDetails {
@@ -32,7 +33,7 @@ impl ProblemDetails {
             status: 400u16,
             detail: Some(detail.to_string()),
             instance: instance.to_string(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
         }
     }
     pub fn unauthorized(instance: &str, error: OAuthError) -> Self {
@@ -43,7 +44,7 @@ impl ProblemDetails {
             status: 401u16,
             detail: Some(error.to_string()),
             instance: instance.to_string(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
         }
     }
 
@@ -55,7 +56,7 @@ impl ProblemDetails {
             status: 403u16,
             detail: Some(error.to_string()),
             instance: instance.to_string(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
         }
     }
 
@@ -67,7 +68,7 @@ impl ProblemDetails {
             status: 413u16,
             detail: Some(detail.to_string()),
             instance: instance.to_string(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
         }
     }
 
@@ -79,7 +80,7 @@ impl ProblemDetails {
             status: 503u16,
             detail: Some(detail.to_string()),
             instance: instance.to_string(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
         }
     }
 
@@ -91,7 +92,7 @@ impl ProblemDetails {
             status: 500u16,
             detail: Some(detail.to_string()),
             instance: instance.to_string(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
         }
     }
 
@@ -103,7 +104,7 @@ impl ProblemDetails {
             status: 500u16,
             detail,
             instance: instance.to_string(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
         }
     }
 }
@@ -152,5 +153,34 @@ impl From<anyhow::Error> for ProblemDetails {
     fn from(e: anyhow::Error) -> Self {
         tracing::error!(error = %e, "Det oppsto en uhåndtert feil");
         Self::internal_server_error("/", Some("Det oppsto en uhåndtert feil".to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ProblemDetails;
+    use time::OffsetDateTime;
+    use uuid::Uuid;
+
+    #[test]
+    fn timestamp_serde_preserves_utc_rfc3339_json() {
+        let timestamp = OffsetDateTime::from_unix_timestamp(1_704_164_645)
+            .unwrap()
+            .replace_nanosecond(123_456_789)
+            .unwrap();
+        let details = ProblemDetails {
+            id: Uuid::nil(),
+            problem_type: "urn:test".to_string(),
+            title: "Test".to_string(),
+            status: 400,
+            detail: None,
+            instance: "/test".to_string(),
+            timestamp,
+        };
+
+        let json = serde_json::to_value(&details).unwrap();
+        assert_eq!(json["timestamp"], "2024-01-02T03:04:05.123456789Z");
+        let parsed: ProblemDetails = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.timestamp, timestamp);
     }
 }

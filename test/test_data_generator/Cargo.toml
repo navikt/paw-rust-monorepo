@@ -8,9 +8,10 @@ paw_avro_serde = { path = "../../lib/paw_avro_serde" }
 eksterne_hendelser = { path = "../../domain/eksterne_hendelser" }
 dab_oppfolgingperioder = { path = "../../domain/dab_oppfolgingperioder" }
 pdl_hendelser = { path = "../../domain/pdl_hendelser", features = ["leesah"] }
+types = { path = "../../domain/types" }
 
 uuid = { workspace = true, features = ["serde"] }
-chrono = { workspace = true, features = ["serde"] }
+time = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 apache-avro = { workspace = true }

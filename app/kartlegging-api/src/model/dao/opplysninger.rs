@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use sqlx::{FromRow, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, FromRow)]
@@ -7,7 +7,7 @@ pub(crate) struct OpplysningerRow {
     pub id: Uuid,
     pub periode_id: Uuid,
     pub jobbsituasjon: Vec<String>,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
 }
 
 impl OpplysningerRow {
@@ -15,7 +15,7 @@ impl OpplysningerRow {
         id: Uuid,
         periode_id: Uuid,
         jobbsituasjon: Vec<String>,
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
     ) -> Self {
         Self {
             id,
@@ -90,7 +90,7 @@ pub async fn insert<'a>(
     .bind(&row.periode_id)
     .bind(&row.jobbsituasjon)
     .bind(&row.tidspunkt)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -116,7 +116,7 @@ pub async fn update<'a>(
     .bind(&row.periode_id)
     .bind(&row.jobbsituasjon)
     .bind(&row.tidspunkt)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())

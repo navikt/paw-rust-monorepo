@@ -5,12 +5,16 @@ edition.workspace = true
 
 [dependencies]
 errors = { path = "../../domain/errors" }
+types = { path = "../../domain/types" }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true }
 uuid = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

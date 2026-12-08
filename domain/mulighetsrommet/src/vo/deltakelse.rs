@@ -3,8 +3,8 @@ use super::{
     TeamKometTiltakstype, TeamTiltakStatus, TeamTiltakTiltakstype, TiltakshistorikkOpphav,
     Virksomhet,
 };
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19,10 +19,14 @@ pub enum Deltakelse {
 #[serde(rename_all = "camelCase")]
 pub struct ArenaDeltakelse {
     pub norsk_ident: NorskIdent,
-    pub start_dato: Option<NaiveDate>,
-    pub slutt_dato: Option<NaiveDate>,
-    pub opprettet_tidspunkt: DateTime<Utc>,
-    pub oppdatert_tidspunkt: DateTime<Utc>,
+    #[serde(default, with = "::types::time::optional_date")]
+    pub start_dato: Option<Date>,
+    #[serde(default, with = "::types::time::optional_date")]
+    pub slutt_dato: Option<Date>,
+    #[serde(with = "::types::time::utc")]
+    pub opprettet_tidspunkt: OffsetDateTime,
+    #[serde(with = "::types::time::utc")]
+    pub oppdatert_tidspunkt: OffsetDateTime,
     pub id: Uuid,
     pub tittel: String,
     pub arena_id: i64,
@@ -39,10 +43,14 @@ pub struct ArenaDeltakelse {
 #[serde(rename_all = "camelCase")]
 pub struct TeamKometDeltakelse {
     pub norsk_ident: NorskIdent,
-    pub start_dato: Option<NaiveDate>,
-    pub slutt_dato: Option<NaiveDate>,
-    pub opprettet_tidspunkt: DateTime<Utc>,
-    pub oppdatert_tidspunkt: DateTime<Utc>,
+    #[serde(default, with = "::types::time::optional_date")]
+    pub start_dato: Option<Date>,
+    #[serde(default, with = "::types::time::optional_date")]
+    pub slutt_dato: Option<Date>,
+    #[serde(with = "::types::time::utc")]
+    pub opprettet_tidspunkt: OffsetDateTime,
+    #[serde(with = "::types::time::utc")]
+    pub oppdatert_tidspunkt: OffsetDateTime,
     pub id: Uuid,
     pub tittel: String,
     pub status: TeamKometStatus,
@@ -58,10 +66,14 @@ pub struct TeamKometDeltakelse {
 #[serde(rename_all = "camelCase")]
 pub struct TeamTiltakAvtale {
     pub norsk_ident: NorskIdent,
-    pub start_dato: Option<NaiveDate>,
-    pub slutt_dato: Option<NaiveDate>,
-    pub opprettet_tidspunkt: DateTime<Utc>,
-    pub oppdatert_tidspunkt: DateTime<Utc>,
+    #[serde(default, with = "::types::time::optional_date")]
+    pub start_dato: Option<Date>,
+    #[serde(default, with = "::types::time::optional_date")]
+    pub slutt_dato: Option<Date>,
+    #[serde(with = "::types::time::utc")]
+    pub opprettet_tidspunkt: OffsetDateTime,
+    #[serde(with = "::types::time::utc")]
+    pub oppdatert_tidspunkt: OffsetDateTime,
     pub id: Uuid,
     pub tittel: String,
     pub tiltakstype: TeamTiltakTiltakstype,
@@ -81,7 +93,7 @@ impl Deltakelse {
         }
     }
 
-    pub fn oppdatert_tidspunkt(&self) -> DateTime<Utc> {
+    pub fn oppdatert_tidspunkt(&self) -> OffsetDateTime {
         match self {
             Deltakelse::ArenaDeltakelse(d) => d.oppdatert_tidspunkt,
             Deltakelse::TeamKometDeltakelse(d) => d.oppdatert_tidspunkt,

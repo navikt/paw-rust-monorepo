@@ -1,11 +1,11 @@
 mod common;
 
 use anyhow::Result;
-use chrono::{Duration, Timelike, Utc};
 use common::PdlTestContext;
 use interne_hendelser::vo::Opplysning;
-use paw_test::hendelse_builder::{StartetBuilder, rfc3339};
+use paw_test::hendelse_builder::StartetBuilder;
 use std::collections::HashSet;
+use time::{Duration, OffsetDateTime, PrimitiveDateTime, macros::datetime};
 use utgang::dao::skriv_periode::skriv_startet_hendelse;
 use uuid::Uuid;
 
@@ -14,7 +14,7 @@ async fn skriv_gammel_periode(ctx: &PdlTestContext, id: Uuid, ident: &str) {
         hendelse_id: id,
         identitetsnummer: ident.to_string(),
         utfoert_av_id: ident.to_string(),
-        tidspunkt: rfc3339("2024-01-01T00:00:00Z"),
+        tidspunkt: datetime!(2024-01-01 0:00 UTC),
         opplysninger: HashSet::from([Opplysning::ErOver18Aar]),
         ..Default::default()
     }
@@ -33,8 +33,8 @@ async fn kjoer_oppdatering_oppdaterer_sist_oppdatert_og_setter_trenger_kontroll(
     skriv_gammel_periode(&ctx, id, ident).await;
     let _mock = ctx.stub_pdl_med_person(&[ident]).await;
 
-    let gjeldene = (Utc::now() + Duration::hours(2))
-        .with_nanosecond(0)
+    let gjeldene = (OffsetDateTime::now_utc() + Duration::hours(2))
+        .replace_nanosecond(0)
         .unwrap();
     let hadde_arbeid = ctx
         .pdl_oppdatering(Duration::hours(1))
@@ -44,7 +44,10 @@ async fn kjoer_oppdatering_oppdaterer_sist_oppdatert_og_setter_trenger_kontroll(
     assert!(hadde_arbeid);
     let (sist_oppdatert, trenger_kontroll) = ctx.les_rad(id).await.unwrap();
     assert!(trenger_kontroll);
-    assert_eq!(sist_oppdatert, gjeldene.naive_utc());
+    assert_eq!(
+        sist_oppdatert,
+        PrimitiveDateTime::new(gjeldene.date(), gjeldene.time())
+    );
 
     Ok(())
 }
@@ -54,7 +57,7 @@ async fn kjoer_oppdatering_returnerer_false_naar_ingen_utdaterte_perioder() -> R
     let ctx = PdlTestContext::ny().await?;
     let hadde_arbeid = ctx
         .pdl_oppdatering(Duration::hours(1))
-        .kjoer_oppdatering(Utc::now() + Duration::hours(1))
+        .kjoer_oppdatering(OffsetDateTime::now_utc() + Duration::hours(1))
         .await?;
     assert!(!hadde_arbeid);
     Ok(())
@@ -71,7 +74,7 @@ async fn kjoer_oppdatering_hopper_over_periode_uten_pdl_person() -> Result<()> {
 
     let hadde_arbeid = ctx
         .pdl_oppdatering(Duration::hours(1))
-        .kjoer_oppdatering(Utc::now() + Duration::hours(2))
+        .kjoer_oppdatering(OffsetDateTime::now_utc() + Duration::hours(2))
         .await?;
 
     assert!(!hadde_arbeid);
@@ -94,8 +97,8 @@ async fn kjoer_oppdatering_haandterer_batch_med_flere_perioder() -> Result<()> {
     }
     let _mock = ctx.stub_pdl_med_person(&identer).await;
 
-    let gjeldene = (Utc::now() + Duration::hours(2))
-        .with_nanosecond(0)
+    let gjeldene = (OffsetDateTime::now_utc() + Duration::hours(2))
+        .replace_nanosecond(0)
         .unwrap();
     let hadde_arbeid = ctx
         .pdl_oppdatering(Duration::hours(1))

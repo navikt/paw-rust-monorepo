@@ -1,9 +1,9 @@
 use crate::kontor::Kontor;
 use crate::parse::{EnumTypeParseError, enum_type_not_found};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
 use strum::{AsRefStr, EnumString};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, EnumString, AsRefStr)]
@@ -52,7 +52,8 @@ pub struct OppfolgingsperiodeEndret {
     pub aktor_id: String,
     pub ident: String,
     pub kontor: Kontor,
-    pub start_tidspunkt: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub start_tidspunkt: OffsetDateTime,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -62,8 +63,10 @@ pub struct OppfolgingsperiodeAvsluttet {
     pub id: Uuid,
     pub aktor_id: String,
     pub ident: String,
-    pub start_tidspunkt: DateTime<Utc>,
-    pub slutt_tidspunkt: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub start_tidspunkt: OffsetDateTime,
+    #[serde(with = "::types::time::utc")]
+    pub slutt_tidspunkt: OffsetDateTime,
 }
 
 #[cfg(test)]
@@ -96,7 +99,7 @@ mod tests {
                 assert_eq!(data.kontor.kontor_id, "1234");
                 assert_eq!(data.kontor.kontor_navn, "Kontor-1");
                 assert_eq!(
-                    data.start_tidspunkt.to_rfc3339(),
+                    ::types::time::format_rfc3339_offset(data.start_tidspunkt),
                     "2026-07-01T13:37:00+00:00"
                 );
                 assert_eq!(
@@ -145,7 +148,7 @@ mod tests {
                 assert_eq!(data.kontor.kontor_id, "4321");
                 assert_eq!(data.kontor.kontor_navn, "Kontor-2");
                 assert_eq!(
-                    data.start_tidspunkt.to_rfc3339(),
+                    ::types::time::format_rfc3339_offset(data.start_tidspunkt),
                     "2026-07-01T13:37:00+00:00"
                 );
                 assert_eq!(
@@ -189,11 +192,11 @@ mod tests {
                 assert_eq!(data.aktor_id, "12345");
                 assert_eq!(data.ident, "01017012345");
                 assert_eq!(
-                    data.start_tidspunkt.to_rfc3339(),
+                    ::types::time::format_rfc3339_offset(data.start_tidspunkt),
                     "2026-07-01T13:37:00+00:00"
                 );
                 assert_eq!(
-                    data.slutt_tidspunkt.to_rfc3339(),
+                    ::types::time::format_rfc3339_offset(data.slutt_tidspunkt),
                     "2026-07-10T13:37:00+00:00"
                 );
                 assert_eq!(

@@ -10,8 +10,9 @@ client = ["dep:reqwest", "dep:opentelemetry-http"]
 
 [dependencies]
 paw_rust_base = { path = "../paw_rust_base" }
+types = { path = "../../domain/types" }
 anyhow = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

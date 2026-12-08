@@ -78,7 +78,6 @@ mod tests {
     use crate::regelmotor::{RegelVersjon, Regelmotor};
     use crate::regler::evalueringsresultat::Evalueringsresultat;
     use crate::regler::regel_id::RegelId;
-    use chrono::NaiveDate;
     use interne_hendelser::vo::Opplysning::{
         BosattEtterFregLoven, ErNorskStatsborger, ErOver18Aar, IngenAdresseFunnet,
     };
@@ -87,9 +86,10 @@ mod tests {
         Bostedsadresse, Foedselsdato, Folkeregisterpersonstatus, FolkeregisterpersonstatusMetadata,
         Opphold, OppholdMetadata, Person, Statsborgerskap, StatsborgerskapMetadata, Vegadresse,
     };
+    use time::Date;
 
     fn person(
-        foedselsdato: Option<NaiveDate>,
+        foedselsdato: Option<Date>,
         kommunenummer: Vec<&str>,
         statsborgerskap: Vec<&str>,
         freg_status: Vec<&str>,
@@ -97,7 +97,7 @@ mod tests {
     ) -> Person {
         Person {
             foedselsdato: vec![Foedselsdato {
-                foedselsdato: foedselsdato.map(|d| d.format("%Y-%m-%d").to_string()),
+                foedselsdato: foedselsdato.map(|d| d.to_string()),
                 foedselsaar: None,
             }],
             bostedsadresse: kommunenummer
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn bosatt_person_kan_godkjennes() {
         let person = person(
-            NaiveDate::from_ymd_opt(1970, 1, 1),
+            Some(time::macros::date!(1970 - 01 - 01)),
             vec!["5501"],
             vec!["NOR"],
             vec!["bosattEtterFolkeregisterloven"],
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn ikke_bosatt_person_kan_ikke_godkjennes() {
         let person = person(
-            NaiveDate::from_ymd_opt(1970, 1, 1),
+            Some(time::macros::date!(1970 - 01 - 01)),
             vec![],
             vec!["FIJ"],
             vec![],

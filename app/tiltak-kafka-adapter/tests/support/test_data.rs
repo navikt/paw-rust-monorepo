@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use postgres_testcontainer::postgres::setup_postgres_container;
 use sqlx::{PgPool, Postgres, Transaction};
 use tiltak_kafka_adapter::model::dao::arbeidssoeker::ArbeidssoekerRow;
@@ -7,6 +6,7 @@ use tiltak_kafka_adapter::model::dao::tiltak_synk::{
 };
 use tiltak_kafka_adapter::model::dao::{arbeidssoeker, tiltak_deltakelse, tiltak_synk};
 use tiltak_kafka_adapter::model::status::SynkStatus;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 pub const IDENTITETSNUMMER: &str = "01017012345";
@@ -17,8 +17,8 @@ pub struct TestData {
     pub identitetsnummer: String,
     pub synk_id: Uuid,
     pub status: SynkStatus,
-    pub status_endret: DateTime<Utc>,
-    pub sist_kjoert: DateTime<Utc>,
+    pub status_endret: OffsetDateTime,
+    pub sist_kjoert: OffsetDateTime,
     pub antall_feil: i32,
 }
 
@@ -29,8 +29,8 @@ impl TestData {
             identitetsnummer: IDENTITETSNUMMER.to_string(),
             synk_id: Uuid::new_v4(),
             status: SynkStatus::Venter,
-            status_endret: Utc::now(),
-            sist_kjoert: Utc::now(),
+            status_endret: OffsetDateTime::now_utc(),
+            sist_kjoert: OffsetDateTime::now_utc(),
             antall_feil: 0,
         }
     }
@@ -41,8 +41,8 @@ impl TestData {
             identitetsnummer: identitetsnummer.to_string(),
             synk_id: Uuid::new_v4(),
             status: SynkStatus::Venter,
-            status_endret: Utc::now(),
-            sist_kjoert: Utc::now(),
+            status_endret: OffsetDateTime::now_utc(),
+            sist_kjoert: OffsetDateTime::now_utc(),
             antall_feil: 0,
         }
     }
@@ -53,8 +53,8 @@ impl TestData {
             identitetsnummer: IDENTITETSNUMMER.to_string(),
             synk_id: Uuid::new_v4(),
             status,
-            status_endret: Utc::now(),
-            sist_kjoert: Utc::now(),
+            status_endret: OffsetDateTime::now_utc(),
+            sist_kjoert: OffsetDateTime::now_utc(),
             antall_feil: 0,
         }
     }
@@ -65,8 +65,8 @@ impl TestData {
             identitetsnummer: IDENTITETSNUMMER.to_string(),
             synk_id: Uuid::new_v4(),
             status: SynkStatus::Feilet,
-            status_endret: Utc::now(),
-            sist_kjoert: Utc::now(),
+            status_endret: OffsetDateTime::now_utc(),
+            sist_kjoert: OffsetDateTime::now_utc(),
             antall_feil,
         }
     }
@@ -95,7 +95,7 @@ async fn insert_arbeidssoeker(tx: &mut Transaction<'_, Postgres>, test_data: &Te
     let row = ArbeidssoekerRow {
         periode_id: test_data.periode_id.clone(),
         identitetsnummer: test_data.identitetsnummer.clone(),
-        periode_startet: Utc::now(),
+        periode_startet: OffsetDateTime::now_utc(),
     };
     arbeidssoeker::insert(tx, &row)
         .await
@@ -204,8 +204,8 @@ pub async fn oppdater_resultat(
     antall
 }
 
-pub fn for_timer_siden(timer: i64) -> DateTime<Utc> {
-    Utc::now() - chrono::Duration::hours(timer)
+pub fn for_timer_siden(timer: i64) -> OffsetDateTime {
+    OffsetDateTime::now_utc() - Duration::hours(timer)
 }
 
 pub async fn count_tiltak_deltakelse(pool: &PgPool) -> i64 {
@@ -222,7 +222,7 @@ pub async fn sett_ferdige_til_venter(pool: &PgPool) -> u64 {
         pool,
         SynkStatus::Ferdig,
         SynkStatus::Venter,
-        Betingelse::SistKjoertFoer(Utc::now() + chrono::Duration::hours(1)),
+        Betingelse::SistKjoertFoer(OffsetDateTime::now_utc() + Duration::hours(1)),
         true,
     )
     .await

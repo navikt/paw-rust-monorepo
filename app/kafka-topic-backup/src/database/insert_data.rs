@@ -1,14 +1,14 @@
-use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::Postgres;
 use sqlx::Transaction;
+use time::OffsetDateTime;
 
 pub async fn insert_data(
     tx: &mut Transaction<'_, Postgres>,
     kafka_topic: &str,
     kafka_partition: i32,
     kafka_offset: i64,
-    timestamp: DateTime<Utc>,
+    timestamp: OffsetDateTime,
     headers: Option<Value>,
     record_key: Vec<u8>,
     record_value: Vec<u8>,

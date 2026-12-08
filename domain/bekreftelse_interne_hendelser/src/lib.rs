@@ -77,7 +77,7 @@ impl BekreftelseHendelse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeDelta;
+    use time::Duration;
 
     const IDS: &str = r#""hendelseId": "123e4567-e89b-12d3-a456-426614174000",
         "periodeId": "223e4567-e89b-12d3-a456-426614174000",
@@ -99,8 +99,11 @@ mod tests {
             panic!("feil variant");
         };
         assert_eq!(h.arbeidssoeker_id, 1234567890);
-        assert_eq!(h.hendelse_tidspunkt.timestamp(), 1770897349);
-        assert_eq!(h.leveringsfrist.timestamp_millis(), 1770897349500);
+        assert_eq!(h.hendelse_tidspunkt.unix_timestamp(), 1770897349);
+        assert_eq!(
+            h.leveringsfrist,
+            types::time::from_unix_millis(1770897349500).unwrap()
+        );
     }
 
     #[test]
@@ -127,7 +130,7 @@ mod tests {
         let BekreftelseHendelse::RegisterGracePeriodeGjenstaaendeTid(h) = hendelse else {
             panic!("feil variant");
         };
-        assert_eq!(h.gjenstaande_tid, TimeDelta::days(1));
+        assert_eq!(h.gjenstaande_tid, Duration::days(1));
     }
 
     #[test]

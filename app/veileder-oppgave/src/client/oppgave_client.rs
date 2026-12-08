@@ -83,11 +83,11 @@ pub enum OppgaveApiError {
 mod tests {
     use super::*;
     use crate::client::opprett_oppgave_request::PrioritetV1;
-    use chrono::Utc;
     use mockito::Server;
     use paw_test::stub_token_client::StubTokenClient;
     use serde_json::json;
     use std::sync::Arc;
+    use time::OffsetDateTime;
 
     #[tokio::test]
     async fn test_opprett_oppgave_vellykket() {
@@ -124,7 +124,7 @@ mod tests {
 
         let request = OpprettOppgaveRequest {
             personident: Some("12345678910".to_string()),
-            aktiv_dato: Utc::now().format("%Y-%m-%d").to_string(),
+            aktiv_dato: OffsetDateTime::now_utc().date().to_string(),
             oppgavetype: "KONT_BRUK".to_string(),
             prioritet: PrioritetV1::Norm,
             tema: "GEN".to_string(),

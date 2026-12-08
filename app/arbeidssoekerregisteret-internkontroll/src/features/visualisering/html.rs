@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use maud::{DOCTYPE, Markup, html};
 use serde::Deserialize;
+use time::macros::format_description;
 
 use crate::features::regler::{alvorlighet::Alvorlighet, regel_katalog::RegelId};
 
@@ -88,9 +89,12 @@ impl Valg {
 }
 
 pub fn tidspunkt_tekst(ms: Option<i64>) -> String {
-    ms.and_then(chrono::DateTime::from_timestamp_millis)
+    ms.and_then(|ms| ::types::time::from_unix_millis(ms).ok())
         .map_or("–".to_string(), |t| {
-            t.format("%Y-%m-%d %H:%M:%S%.3f UTC").to_string()
+            t.format(format_description!(
+                "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3] UTC"
+            ))
+            .unwrap()
         })
 }
 

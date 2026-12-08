@@ -40,10 +40,8 @@ async fn bruk_innebygde_signeringsnokler(app: &mut TestApp) {
 }
 
 fn frist_ms() -> i64 {
-    "2026-10-01T00:00:00Z"
-        .parse::<chrono::DateTime<chrono::Utc>>()
-        .unwrap()
-        .timestamp_millis()
+    let timestamp = ::types::time::parse_rfc3339("2026-10-01T00:00:00Z").unwrap();
+    i64::try_from(timestamp.unix_timestamp_nanos().div_euclid(1_000_000)).unwrap()
 }
 
 fn melding_med_mismatch(partisjon: i32, tidspunkt_ms: i64) -> Melding<StartetBuilder> {

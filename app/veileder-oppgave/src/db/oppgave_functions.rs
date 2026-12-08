@@ -7,10 +7,10 @@ use crate::domain::oppgave_id::OppgaveId;
 use crate::domain::oppgave_status::OppgaveStatus;
 use crate::domain::oppgave_type::OppgaveType;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use std::collections::HashMap;
 use std::num::NonZeroU32;
+use time::OffsetDateTime;
 use types::arbeidssoeker_id::ArbeidssoekerId;
 use types::identitetsnummer::Identitetsnummer;
 
@@ -240,7 +240,7 @@ pub async fn bytt_oppgave_status(
 
 pub async fn hent_de_eldste_ubehandlede_oppgavene(
     antall_oppgaver: NonZeroU32,
-    fra_tidspunkt: DateTime<Utc>,
+    fra_tidspunkt: OffsetDateTime,
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<Vec<Oppgave>> {
     let oppgave_rows = sqlx::query_as::<_, OppgaveRow>(
@@ -333,8 +333,8 @@ mod tests {
     use crate::domain::oppgave_status::OppgaveStatus::{Ferdigbehandlet, Ubehandlet};
     use crate::domain::oppgave_type::OppgaveType;
     use OppgaveType::AvvistUnder18;
-    use chrono::Utc;
     use postgres_testcontainer::postgres::setup_postgres_container;
+    use time::{Duration, OffsetDateTime};
     use types::arbeidssoeker_id::ArbeidssoekerId;
     use types::identitetsnummer::Identitetsnummer;
     use uuid::Uuid;
@@ -349,15 +349,22 @@ mod tests {
         let mut tx = pg_pool.begin().await?;
 
         let id = ArbeidssoekerId(1234567);
-        let eldste_oppgave = test_oppgave(id, Ubehandlet, Utc::now() - chrono::Duration::days(2));
-        let nest_eldste_oppgave =
-            test_oppgave(id, Ubehandlet, Utc::now() - chrono::Duration::days(1));
+        let eldste_oppgave = test_oppgave(
+            id,
+            Ubehandlet,
+            OffsetDateTime::now_utc() - Duration::days(2),
+        );
+        let nest_eldste_oppgave = test_oppgave(
+            id,
+            Ubehandlet,
+            OffsetDateTime::now_utc() - Duration::days(1),
+        );
         let irrelevant_oppgave = test_oppgave(
             id,
             Ferdigbehandlet,
-            Utc::now() - chrono::Duration::days(1337),
+            OffsetDateTime::now_utc() - Duration::days(1337),
         );
-        let yngste_oppgave = test_oppgave(id, Ubehandlet, Utc::now());
+        let yngste_oppgave = test_oppgave(id, Ubehandlet, OffsetDateTime::now_utc());
 
         lagre_oppgave(&eldste_oppgave, &mut tx).await?;
         lagre_oppgave(&nest_eldste_oppgave, &mut tx).await?;
@@ -367,7 +374,7 @@ mod tests {
 
         let mut tx = pg_pool.begin().await?;
         let antall_oppgaver = NonZeroU32::new(2).unwrap();
-        let fra_tidspunkt = Utc::now() - chrono::Duration::days(1336);
+        let fra_tidspunkt = OffsetDateTime::now_utc() - Duration::days(1336);
         let oppgaver =
             hent_de_eldste_ubehandlede_oppgavene(antall_oppgaver, fra_tidspunkt, &mut tx).await?;
 
@@ -392,8 +399,8 @@ mod tests {
         let mut tx = pg_pool.begin().await?;
 
         let id = ArbeidssoekerId(1234567);
-        let now = Utc::now();
-        let gammel_oppgave = test_oppgave(id, Ubehandlet, now - chrono::Duration::seconds(2));
+        let now = OffsetDateTime::now_utc();
+        let gammel_oppgave = test_oppgave(id, Ubehandlet, now - Duration::seconds(2));
         let ny_oppgave = test_oppgave(id, Ubehandlet, now);
 
         lagre_oppgave(&gammel_oppgave, &mut tx).await?;
@@ -401,7 +408,7 @@ mod tests {
         tx.commit().await?;
 
         let mut tx = pg_pool.begin().await?;
-        let fra_tidspunkt = now - chrono::Duration::seconds(1);
+        let fra_tidspunkt = now - Duration::seconds(1);
         let antall_oppgaver = NonZeroU32::new(10).unwrap();
         let oppgaver =
             hent_de_eldste_ubehandlede_oppgavene(antall_oppgaver, fra_tidspunkt, &mut tx).await?;
@@ -409,7 +416,7 @@ mod tests {
         tx.commit().await?;
 
         let mut tx = pg_pool.begin().await?;
-        let fra_tidspunkt = now + chrono::Duration::seconds(1);
+        let fra_tidspunkt = now + Duration::seconds(1);
         let oppgaver =
             hent_de_eldste_ubehandlede_oppgavene(antall_oppgaver, fra_tidspunkt, &mut tx).await?;
         assert_eq!(
@@ -432,7 +439,7 @@ mod tests {
 
         let arbeidssoeker_id = ArbeidssoekerId(12345);
         let oppgave_id = lagre_oppgave(
-            &test_oppgave(arbeidssoeker_id, Ubehandlet, Utc::now()),
+            &test_oppgave(arbeidssoeker_id, Ubehandlet, OffsetDateTime::now_utc()),
             &mut tx,
         )
         .await?;
@@ -466,7 +473,7 @@ mod tests {
 
         let arbeidssoeker_id = ArbeidssoekerId(12345);
         let oppgave_id = lagre_oppgave(
-            &test_oppgave(arbeidssoeker_id, Ubehandlet, Utc::now()),
+            &test_oppgave(arbeidssoeker_id, Ubehandlet, OffsetDateTime::now_utc()),
             &mut tx,
         )
         .await?;
@@ -498,7 +505,7 @@ mod tests {
 
         let arbeidssoeker_id = ArbeidssoekerId(12345);
         let oppgave_id = lagre_oppgave(
-            &test_oppgave(arbeidssoeker_id, Ubehandlet, Utc::now()),
+            &test_oppgave(arbeidssoeker_id, Ubehandlet, OffsetDateTime::now_utc()),
             &mut tx,
         )
         .await?;
@@ -519,7 +526,7 @@ mod tests {
         let mut tx = pg_pool.begin().await?;
         let arbeidssoeker_id = ArbeidssoekerId(12345);
         lagre_oppgave(
-            &test_oppgave(arbeidssoeker_id, Ubehandlet, Utc::now()),
+            &test_oppgave(arbeidssoeker_id, Ubehandlet, OffsetDateTime::now_utc()),
             &mut tx,
         )
         .await?;
@@ -554,7 +561,7 @@ mod tests {
     fn test_oppgave(
         arbeidssoeker_id: ArbeidssoekerId,
         status: OppgaveStatus,
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
     ) -> Oppgave {
         Oppgave::new(
             Uuid::new_v4(),

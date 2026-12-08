@@ -5,10 +5,11 @@ edition.workspace = true
 
 [dependencies]
 apache-avro = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 serde = { workspace = true }
 serde_with = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+types = { path = "../../domain/types" }
 avro_types = { path = "../../domain/avro_types" }

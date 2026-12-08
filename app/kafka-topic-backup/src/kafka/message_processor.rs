@@ -1,6 +1,5 @@
 use crate::database::insert_data::insert_data;
 use crate::kafka::headers::extract_headers_as_json;
-use chrono::DateTime;
 use paw_kafka::hwm::hwm_message_processor::{MessageProcessor, ProcessorError};
 use rdkafka::Message;
 use rdkafka::message::OwnedMessage;
@@ -26,8 +25,8 @@ pub async fn lagre_melding(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<(), ProcessorError> {
     let timestamp_millis = msg.timestamp().to_millis().unwrap_or(0);
-    let timestamp = DateTime::from_timestamp_millis(timestamp_millis)
-        .ok_or_else(|| format!("Invalid timestamp: {timestamp_millis}"))?;
+    let timestamp = ::types::time::from_unix_millis(timestamp_millis)
+        .map_err(|_| format!("Invalid timestamp: {timestamp_millis}"))?;
     insert_data(
         tx,
         msg.topic(),

@@ -1,5 +1,4 @@
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use paw_kafka::kafka_config::KafkaConfig;
 use paw_rust_base::config::read_toml_config;
 use paw_rust_base::env;
@@ -16,7 +15,20 @@ pub struct ApplicationConfig {
     pub topic_oppgavehendelse: String,
     pub opprett_oppgaver_task_interval_minutes: NonZeroU32,
     pub opprett_oppgaver_task_batch_size: NonZeroU32,
-    pub opprett_avvist_under_18_oppgaver_fra_tidspunkt: DateTime<Utc>,
+    #[serde(deserialize_with = "deserialize_env_utc")]
+    pub opprett_avvist_under_18_oppgaver_fra_tidspunkt: time::OffsetDateTime,
+}
+
+fn deserialize_env_utc<'de, D>(
+    deserializer: D,
+) -> Result<serde_env_field::EnvField<time::OffsetDateTime>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_env_field::EnvField::<String>::deserialize(deserializer)?;
+    ::types::time::parse_rfc3339(&value)
+        .map(Into::into)
+        .map_err(serde::de::Error::custom)
 }
 
 impl ApplicationConfig {
@@ -100,7 +112,11 @@ mod tests {
 
     #[test]
     fn test_read_application_config() {
-        read_application_config().unwrap();
+        let config = read_application_config().unwrap();
+        assert_eq!(
+            *config.opprett_avvist_under_18_oppgaver_fra_tidspunkt,
+            time::macros::datetime!(2019-12-31 23:00 UTC)
+        );
     }
 
     #[test]

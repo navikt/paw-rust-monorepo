@@ -152,7 +152,6 @@ mod tests {
     use crate::model::dao::kartlegging::KartleggingRow;
     use crate::model::dao::{arbeidssoeker, bekreftelse, kartlegging, periode};
     use crate::model::result::ProcessorResult;
-    use chrono::{Duration, TimeZone, Utc};
     use eksterne_hendelser::bekreftelse::bekreftelse::Bekreftelse;
     use eksterne_hendelser::bekreftelse::vo::bekreftelsesloesning::Bekreftelsesloesning;
     use eksterne_hendelser::bekreftelse::vo::svar::Svar;
@@ -172,6 +171,7 @@ mod tests {
     use test_data_generator::eksterne_hendelser::{
         create_dummy_bekreftelse, create_dummy_bekreftelse_metadata, create_dummy_start_periode,
     };
+    use time::{Duration, OffsetDateTime};
     use token_client_stub::TokenClientStub;
     use tracing_test::traced_test;
     use uuid::Uuid;
@@ -604,7 +604,7 @@ mod tests {
         let tidligere_periode_id = Uuid::new_v4();
         let gjeldende_periode_id = Uuid::new_v4();
 
-        let tidligere_periode_startet = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
+        let tidligere_periode_startet = utc_date(2025, 1, 1);
         let tidligere_periode_avsluttet = tidligere_periode_startet + Duration::days(90);
         let tidligere_arbeidsledig_fra = tidligere_periode_startet + Duration::days(5);
         // Gjeldende periode starter kun 5 dager etter forrige periode ble avsluttet, altså godt
@@ -683,6 +683,13 @@ mod tests {
             Some(tidligere_arbeidsledig_fra),
             "Ledighet fra tidligere, nylig avsluttet periode skal overføres når bekreftelsen selv ikke gir noen ledighet"
         );
+    }
+
+    fn utc_date(year: i32, month: u8, day: u8) -> OffsetDateTime {
+        time::Date::from_calendar_date(year, time::Month::try_from(month).unwrap(), day)
+            .unwrap()
+            .midnight()
+            .assume_utc()
     }
 
     struct TestContext {

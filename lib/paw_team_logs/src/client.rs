@@ -1,8 +1,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
-use chrono::Utc;
 use prometheus::{IntCounterVec, register_int_counter_vec};
+use time::OffsetDateTime;
 use tokio::sync::mpsc;
 
 use crate::transport::DirectTeamLogs;
@@ -46,7 +46,7 @@ impl QueuedEntry {
             level,
             logger_name: logger_name.to_owned(),
             message,
-            timestamp: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+            timestamp: ::types::time::format_rfc3339_nanos(OffsetDateTime::now_utc()),
             thread_name: std::thread::current()
                 .name()
                 .unwrap_or("unnamed")

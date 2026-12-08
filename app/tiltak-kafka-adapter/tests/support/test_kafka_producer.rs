@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use nais_schema_registry::config::create_schema_registry_settings;
 use paw_avro_serde::serde::AvroSerializer;
 use rdkafka::message::ToBytes;
@@ -9,9 +8,11 @@ use serde::Serialize;
 use std::str::FromStr;
 use std::time::Duration;
 use test_data_generator::eksterne_hendelser::{
-    create_dummy_avslutt_periode, create_dummy_start_periode, datetime_rfc3339,
+    create_dummy_avslutt_periode, create_dummy_start_periode,
 };
 use tiltak_kafka_adapter::config::read_kafka_config;
+use time::OffsetDateTime;
+use types::time::parse_rfc3339;
 use uuid::Uuid;
 
 #[ignore]
@@ -39,8 +40,8 @@ struct TestData {
     fornavn: &'static str,
     etternavn: &'static str,
     periode_id: Uuid,
-    periode_startet: Option<DateTime<Utc>>,
-    periode_avsluttet: Option<DateTime<Utc>>,
+    periode_startet: Option<OffsetDateTime>,
+    periode_avsluttet: Option<OffsetDateTime>,
 }
 
 impl TestData {
@@ -54,8 +55,8 @@ impl TestData {
                 fornavn: "Ola",
                 etternavn: "Nordmann",
                 periode_id: Uuid::from_str("07206f7d-0323-483f-961b-bd571ff384df").unwrap(),
-                periode_startet: Some(datetime_rfc3339("2026-01-01T12:00:00Z")),
-                periode_avsluttet: Some(datetime_rfc3339("2026-02-01T12:00:00Z")),
+                periode_startet: Some(parse_rfc3339("2026-01-01T12:00:00Z").unwrap()),
+                periode_avsluttet: Some(parse_rfc3339("2026-02-01T12:00:00Z").unwrap()),
             },
             TestData {
                 key: -2,
@@ -65,8 +66,8 @@ impl TestData {
                 fornavn: "Kari",
                 etternavn: "Nordmann",
                 periode_id: Uuid::from_str("af6833ae-1b79-4c31-890e-b3f75de57acf").unwrap(),
-                periode_startet: Some(datetime_rfc3339("2026-02-01T12:00:00Z")),
-                periode_avsluttet: Some(datetime_rfc3339("2026-03-01T12:00:00Z")),
+                periode_startet: Some(parse_rfc3339("2026-02-01T12:00:00Z").unwrap()),
+                periode_avsluttet: Some(parse_rfc3339("2026-03-01T12:00:00Z").unwrap()),
             },
             TestData {
                 key: -3,
@@ -76,8 +77,8 @@ impl TestData {
                 fornavn: "Jens",
                 etternavn: "Nordmann",
                 periode_id: Uuid::from_str("753904c3-9487-494c-8e49-2181c49d8e00").unwrap(),
-                periode_startet: Some(datetime_rfc3339("2026-03-01T12:00:00Z")),
-                periode_avsluttet: Some(datetime_rfc3339("2026-04-01T12:00:00Z")),
+                periode_startet: Some(parse_rfc3339("2026-03-01T12:00:00Z").unwrap()),
+                periode_avsluttet: Some(parse_rfc3339("2026-04-01T12:00:00Z").unwrap()),
             },
             TestData {
                 key: -4,
@@ -87,8 +88,8 @@ impl TestData {
                 fornavn: "Solveig",
                 etternavn: "Nordmann",
                 periode_id: Uuid::from_str("4b73faeb-1a5c-4868-bc04-b39ba4b3acb7").unwrap(),
-                periode_startet: Some(datetime_rfc3339("2026-04-01T12:00:00Z")),
-                periode_avsluttet: Some(datetime_rfc3339("2026-05-01T12:00:00Z")),
+                periode_startet: Some(parse_rfc3339("2026-04-01T12:00:00Z").unwrap()),
+                periode_avsluttet: Some(parse_rfc3339("2026-05-01T12:00:00Z").unwrap()),
             },
             TestData {
                 key: -5,
@@ -98,8 +99,8 @@ impl TestData {
                 fornavn: "Marianne",
                 etternavn: "Nordmann",
                 periode_id: Uuid::from_str("cd822aa6-3713-4bc3-b852-7707b2cc52dd").unwrap(),
-                periode_startet: Some(datetime_rfc3339("2026-05-01T12:00:00Z")),
-                periode_avsluttet: Some(datetime_rfc3339("2026-06-01T12:00:00Z")),
+                periode_startet: Some(parse_rfc3339("2026-05-01T12:00:00Z").unwrap()),
+                periode_avsluttet: Some(parse_rfc3339("2026-06-01T12:00:00Z").unwrap()),
             },
         ]
     }
@@ -128,7 +129,11 @@ impl TestKafkaProducer {
         for d in data {
             let message =
                 create_dummy_start_periode(d.identitetsnummer, d.periode_id, d.periode_startet);
-            println!("Sender melding ({}): {:?}", Utc::now(), message);
+            println!(
+                "Sender melding ({}): {:?}",
+                OffsetDateTime::now_utc(),
+                message
+            );
             self.send_paw_avro_messages(
                 "paw.arbeidssokerperioder-v1",
                 Some(&d.key.to_be_bytes().to_vec()),
@@ -150,7 +155,11 @@ impl TestKafkaProducer {
                     d.periode_startet,
                     d.periode_avsluttet,
                 );
-                println!("Sender melding ({}): {:?}", Utc::now(), message);
+                println!(
+                    "Sender melding ({}): {:?}",
+                    OffsetDateTime::now_utc(),
+                    message
+                );
                 self.send_paw_avro_messages(
                     "paw.arbeidssokerperioder-v1",
                     Some(&d.key.to_be_bytes().to_vec()),

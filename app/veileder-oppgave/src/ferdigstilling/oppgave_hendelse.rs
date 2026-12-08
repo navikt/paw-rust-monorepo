@@ -1,6 +1,6 @@
-use chrono::{NaiveDate, NaiveDateTime};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use strum::{Display, EnumString};
+use time::{Date, Month, PrimitiveDateTime};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,8 +14,11 @@ pub struct OppgaveHendelseMelding {
 #[serde(rename_all = "camelCase")]
 pub struct OppgaveHendelse {
     pub hendelsestype: OppgaveHendelsetype,
-    #[serde(deserialize_with = "deserialize_jackson_datetime")]
-    pub tidspunkt: NaiveDateTime,
+    #[serde(
+        deserialize_with = "deserialize_jackson_datetime",
+        serialize_with = "serialize_datetime"
+    )]
+    pub tidspunkt: PrimitiveDateTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,10 +60,17 @@ pub struct OppgaveKategorisering {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OppgaveBehandlingsperiode {
-    #[serde(deserialize_with = "deserialize_jackson_date")]
-    pub aktiv: NaiveDate,
-    #[serde(default, deserialize_with = "deserialize_jackson_date_option")]
-    pub frist: Option<NaiveDate>,
+    #[serde(
+        deserialize_with = "deserialize_jackson_date",
+        serialize_with = "::types::time::date::serialize"
+    )]
+    pub aktiv: Date,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_jackson_date_option",
+        serialize_with = "::types::time::optional_date::serialize"
+    )]
+    pub frist: Option<Date>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,16 +118,24 @@ pub enum OppgaveIdentType {
     SamhandlerNr,
 }
 
+fn serialize_datetime<S: Serializer>(
+    value: &PrimitiveDateTime,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let formatted = ::types::time::format_rfc3339(value.assume_utc());
+    serializer.serialize_str(formatted.trim_end_matches('Z'))
+}
+
 /// Jackson serialiserer LocalDateTime som array: [år, måned, dag, time, minutt, sekund, nano]
-fn deserialize_jackson_datetime<'de, D>(deserializer: D) -> Result<NaiveDateTime, D::Error>
+fn deserialize_jackson_datetime<'de, D>(deserializer: D) -> Result<PrimitiveDateTime, D::Error>
 where
     D: Deserializer<'de>,
 {
     let arr: Vec<i64> = Vec::deserialize(deserializer)?;
-    let (aar, mnd, dag, time, min, sek, nano) = match arr.as_slice() {
-        [aar, mnd, dag, time, min, sek, nano] => (*aar, *mnd, *dag, *time, *min, *sek, *nano),
-        [aar, mnd, dag, time, min, sek] => (*aar, *mnd, *dag, *time, *min, *sek, 0),
-        [aar, mnd, dag, time, min] => (*aar, *mnd, *dag, *time, *min, 0, 0),
+    let (aar, mnd, dag, hour, min, sek, nano) = match arr.as_slice() {
+        [aar, mnd, dag, hour, min, sek, nano] => (*aar, *mnd, *dag, *hour, *min, *sek, *nano),
+        [aar, mnd, dag, hour, min, sek] => (*aar, *mnd, *dag, *hour, *min, *sek, 0),
+        [aar, mnd, dag, hour, min] => (*aar, *mnd, *dag, *hour, *min, 0, 0),
         _ => {
             return Err(serde::de::Error::custom(format!(
                 "Forventet 5-7 elementer i datetime-array, fikk {}",
@@ -125,13 +143,32 @@ where
             )));
         }
     };
-    NaiveDate::from_ymd_opt(aar as i32, mnd as u32, dag as u32)
-        .and_then(|d| d.and_hms_nano_opt(time as u32, min as u32, sek as u32, nano as u32))
-        .ok_or_else(|| serde::de::Error::custom(format!("Ugyldig datetime-array: {:?}", arr)))
+    let datetime = i32::try_from(aar)
+        .ok()
+        .and_then(|year| {
+            u8::try_from(mnd)
+                .ok()
+                .and_then(|month| Month::try_from(month).ok())
+                .and_then(|month| {
+                    u8::try_from(dag)
+                        .ok()
+                        .and_then(|day| Date::from_calendar_date(year, month, day).ok())
+                })
+        })
+        .and_then(|date| {
+            let hour = u8::try_from(hour).ok()?;
+            let minute = u8::try_from(min).ok()?;
+            let second = u8::try_from(sek).ok()?;
+            let nanosecond = u32::try_from(nano).ok()?;
+            time::Time::from_hms_nano(hour, minute, second, nanosecond)
+                .ok()
+                .map(|time| PrimitiveDateTime::new(date, time))
+        });
+    datetime.ok_or_else(|| serde::de::Error::custom(format!("Ugyldig datetime-array: {:?}", arr)))
 }
 
 /// Jackson serialiserer LocalDate som array: [år, måned, dag]
-fn deserialize_jackson_date<'de, D>(deserializer: D) -> Result<NaiveDate, D::Error>
+fn deserialize_jackson_date<'de, D>(deserializer: D) -> Result<Date, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -142,11 +179,18 @@ where
             arr.len()
         )));
     };
-    NaiveDate::from_ymd_opt(*aar, *mnd as u32, *dag as u32)
+    u8::try_from(*mnd)
+        .ok()
+        .and_then(|month| Month::try_from(month).ok())
+        .and_then(|month| {
+            u8::try_from(*dag)
+                .ok()
+                .and_then(|day| Date::from_calendar_date(*aar, month, day).ok())
+        })
         .ok_or_else(|| serde::de::Error::custom(format!("Ugyldig date-array: {:?}", arr)))
 }
 
-fn deserialize_jackson_date_option<'de, D>(deserializer: D) -> Result<Option<NaiveDate>, D::Error>
+fn deserialize_jackson_date_option<'de, D>(deserializer: D) -> Result<Option<Date>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -158,7 +202,14 @@ where
                 arr.len()
             )));
         };
-        NaiveDate::from_ymd_opt(*aar, *mnd as u32, *dag as u32)
+        u8::try_from(*mnd)
+            .ok()
+            .and_then(|month| Month::try_from(month).ok())
+            .and_then(|month| {
+                u8::try_from(*dag)
+                    .ok()
+                    .and_then(|day| Date::from_calendar_date(*aar, month, day).ok())
+            })
             .ok_or_else(|| serde::de::Error::custom(format!("Ugyldig date-array: {:?}", arr)))
     })
     .transpose()
@@ -209,14 +260,30 @@ mod tests {
 
         let melding: OppgaveHendelseMelding = serde_json::from_str(json).unwrap();
 
+        let serialized = serde_json::to_value(&melding).unwrap();
+        assert_eq!(
+            serialized["hendelse"]["tidspunkt"],
+            "2023-02-23T08:58:23.832"
+        );
+        assert_eq!(
+            serialized["oppgave"]["behandlingsperiode"]["aktiv"],
+            "2023-02-23"
+        );
+        assert_eq!(
+            serialized["oppgave"]["behandlingsperiode"]["frist"],
+            "2023-02-23"
+        );
+
         assert_eq!(
             melding.hendelse.hendelsestype,
             OppgaveHendelsetype::OppgaveOpprettet
         );
         assert_eq!(
             melding.hendelse.tidspunkt,
-            NaiveDateTime::parse_from_str("2023-02-23T08:58:23.832", "%Y-%m-%dT%H:%M:%S%.f")
-                .unwrap()
+            PrimitiveDateTime::new(
+                Date::from_calendar_date(2023, Month::February, 23).unwrap(),
+                time::Time::from_hms_nano(8, 58, 23, 832_000_000).unwrap(),
+            )
         );
 
         let utfort_av = melding.utfort_av.unwrap();
@@ -242,11 +309,11 @@ mod tests {
         let behandlingsperiode = oppgave.behandlingsperiode.unwrap();
         assert_eq!(
             behandlingsperiode.aktiv,
-            NaiveDate::from_ymd_opt(2023, 2, 23).unwrap()
+            Date::from_calendar_date(2023, Month::February, 23).unwrap()
         );
         assert_eq!(
             behandlingsperiode.frist,
-            Some(NaiveDate::from_ymd_opt(2023, 2, 23).unwrap())
+            Some(Date::from_calendar_date(2023, Month::February, 23).unwrap())
         );
 
         let bruker = oppgave.bruker.unwrap();
@@ -282,10 +349,10 @@ mod tests {
         );
         assert_eq!(
             melding.hendelse.tidspunkt,
-            NaiveDate::from_ymd_opt(2023, 3, 1)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap()
+            PrimitiveDateTime::new(
+                Date::from_calendar_date(2023, Month::March, 1).unwrap(),
+                time::Time::from_hms(12, 0, 0).unwrap(),
+            )
         );
         assert_eq!(melding.utfort_av, None);
         assert_eq!(melding.oppgave.oppgave_id, 99999);
@@ -301,20 +368,20 @@ mod tests {
         let h5: OppgaveHendelse = serde_json::from_str(json_5).unwrap();
         assert_eq!(
             h5.tidspunkt,
-            NaiveDate::from_ymd_opt(2023, 3, 1)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap()
+            PrimitiveDateTime::new(
+                Date::from_calendar_date(2023, Month::March, 1).unwrap(),
+                time::Time::from_hms(12, 0, 0).unwrap(),
+            )
         );
 
         let json_6 = r#"{"hendelsestype":"OPPGAVE_OPPRETTET","tidspunkt":[2023,3,1,12,30,45]}"#;
         let h6: OppgaveHendelse = serde_json::from_str(json_6).unwrap();
         assert_eq!(
             h6.tidspunkt,
-            NaiveDate::from_ymd_opt(2023, 3, 1)
-                .unwrap()
-                .and_hms_opt(12, 30, 45)
-                .unwrap()
+            PrimitiveDateTime::new(
+                Date::from_calendar_date(2023, Month::March, 1).unwrap(),
+                time::Time::from_hms(12, 30, 45).unwrap(),
+            )
         );
 
         let json_7 =
@@ -322,10 +389,10 @@ mod tests {
         let h7: OppgaveHendelse = serde_json::from_str(json_7).unwrap();
         assert_eq!(
             h7.tidspunkt,
-            NaiveDate::from_ymd_opt(2023, 3, 1)
-                .unwrap()
-                .and_hms_nano_opt(12, 30, 45, 500000000)
-                .unwrap()
+            PrimitiveDateTime::new(
+                Date::from_calendar_date(2023, Month::March, 1).unwrap(),
+                time::Time::from_hms_nano(12, 30, 45, 500_000_000).unwrap(),
+            )
         );
     }
 }

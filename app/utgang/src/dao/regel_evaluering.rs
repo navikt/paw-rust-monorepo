@@ -1,6 +1,6 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use strum::EnumString;
+use time::OffsetDateTime;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, EnumString)]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
@@ -13,7 +13,8 @@ pub enum Status {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegelEvaluering {
-    pub tidspunkt: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub tidspunkt: OffsetDateTime,
     pub regelsett_versjon: String,
     pub status: Status,
     pub regel_ider: Vec<String>,

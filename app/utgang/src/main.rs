@@ -1,5 +1,4 @@
 use anyhow::Result;
-use chrono::TimeDelta;
 use paw_kafka::hwm::hwm_message_processor::hwm_process_message;
 use paw_kafka::kafka_config::KafkaConfig;
 use paw_observability::{health::simple_app_state, otel::setup_nais_otel};
@@ -12,6 +11,7 @@ use rdkafka::Message;
 use std::num::NonZeroU16;
 use std::{sync::Arc, time::Duration};
 use texas_client::token_client::create_token_client;
+use time::Duration as TimeDuration;
 use tokio::{
     signal::{unix::SignalKind, unix::signal},
     task::{JoinError, JoinHandle},
@@ -88,7 +88,7 @@ async fn main() -> Result<()> {
         pdl_pool.clone(),
         pdl_client,
         PDL_BATCH_SIZE,
-        TimeDelta::hours(24),
+        TimeDuration::hours(24),
     );
     let pdl_oppdatering_task = start_pdl_oppdatering_task(pdl_oppdatering, Duration::from_mins(1));
     let regelsett = regler_arbeidssoeker::regelsett_v4::regelsett_v4();

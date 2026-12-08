@@ -74,9 +74,9 @@ fn parse_schema(schema_json: &str) -> Result<Schema, AvroSerdeError> {
 mod tests {
     use super::*;
     use avro_types::date::EpochDate;
-    use chrono::{DateTime, NaiveDate, Utc};
     use serde::Deserialize;
     use serde_with::{TimestampMilliSeconds, serde_as};
+    use time::{Date, OffsetDateTime};
 
     const SCHEMA: &str = r#"{
         "type": "record",
@@ -110,22 +110,22 @@ mod tests {
         status: String,
         status_enum: Status,
         #[serde_as(as = "EpochDate")]
-        dato: NaiveDate,
+        dato: Date,
         #[serde_as(as = "Option<EpochDate>")]
-        valgfri_dato: Option<NaiveDate>,
+        valgfri_dato: Option<Date>,
         #[serde_as(as = "TimestampMilliSeconds<i64>")]
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
     }
 
-    fn test_verdi(valgfri: Option<String>, valgfri_dato: Option<NaiveDate>) -> Test {
+    fn test_verdi(valgfri: Option<String>, valgfri_dato: Option<Date>) -> Test {
         Test {
             id: "abc".to_string(),
             valgfri,
             status: "AKTIV".to_string(),
             status_enum: Status::Inaktiv,
-            dato: NaiveDate::from_ymd_opt(1950, 3, 1).unwrap(),
+            dato: time::macros::date!(1950 - 03 - 01),
             valgfri_dato,
-            tidspunkt: DateTime::from_timestamp_millis(1_761_635_000_123).unwrap(),
+            tidspunkt: ::types::time::from_unix_millis(1_761_635_000_123).unwrap(),
         }
     }
 
@@ -137,7 +137,7 @@ mod tests {
             test_verdi(None, None),
             test_verdi(
                 Some("x".to_string()),
-                Some(NaiveDate::from_ymd_opt(2026, 10, 28).unwrap()),
+                Some(time::macros::date!(2026 - 10 - 28)),
             ),
         ] {
             let bytes = ser.serialize(&verdi).unwrap();

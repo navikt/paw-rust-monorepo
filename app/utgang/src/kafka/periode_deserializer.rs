@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use schema_registry_converter::async_impl::schema_registry::SrSettings;
 use serde::{Deserialize, Serialize};
 use serde_with::{TimestampMilliSeconds, serde_as};
@@ -6,6 +5,7 @@ use std::fmt::{Display, Formatter};
 use std::str::FromStr;
 use std::sync::Arc;
 use thiserror::Error;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Error, Debug)]
@@ -56,7 +56,7 @@ pub enum AvviksType {
 #[serde(rename_all = "camelCase")]
 pub struct TidspunktFraKilde {
     #[serde_as(as = "TimestampMilliSeconds<i64>")]
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
     pub avviks_type: AvviksType,
 }
 
@@ -67,7 +67,7 @@ pub struct TidspunktFraKilde {
 pub struct Metadata {
     /// Timestamp of the change
     #[serde_as(as = "TimestampMilliSeconds<i64>")]
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
     /// Who performed the change
     pub utfoert_av: Bruker,
     /// Name of the system that performed the change
@@ -184,7 +184,7 @@ mod tests {
 
     fn create_test_metadata() -> Metadata {
         Metadata {
-            tidspunkt: Utc::now(),
+            tidspunkt: OffsetDateTime::now_utc(),
             utfoert_av: Bruker {
                 bruker_type: BrukerType::Sluttbruker,
                 id: "12345678901".to_string(),

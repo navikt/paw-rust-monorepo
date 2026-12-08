@@ -1,5 +1,4 @@
 use crate::support::test_data::TestData;
-use chrono::{DateTime, Utc};
 use mockito::{Matcher, Mock, Server, ServerGuard};
 use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
 use mulighetsrommet::vo::{
@@ -13,6 +12,7 @@ use paw_kafka_key_gen_api_mock::{
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::error::Error;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub struct Mocks {
@@ -55,7 +55,7 @@ pub async fn create_mocks_from_test_data(test_data: &Vec<TestData>) -> Mocks {
 
 pub async fn create_mocks_med_historikk(
     test_data: &TestData,
-    deltakelser: &[(Uuid, DateTime<Utc>)],
+    deltakelser: &[(Uuid, OffsetDateTime)],
 ) -> Mocks {
     let ident = test_data.identitetsnummer.clone();
     let historikk = deltakelser
@@ -222,8 +222,8 @@ fn create_team_tiltak_avtale(identitetsnummer: String) -> Deltakelse {
         norsk_ident: identitetsnummer.into(),
         start_dato: None,
         slutt_dato: None,
-        opprettet_tidspunkt: Utc::now(),
-        oppdatert_tidspunkt: Utc::now(),
+        opprettet_tidspunkt: OffsetDateTime::now_utc(),
+        oppdatert_tidspunkt: OffsetDateTime::now_utc(),
         id: Uuid::new_v4(),
         tittel: "Team Tiltak Avtale".to_string(),
         tiltakstype: TeamTiltakTiltakstype {

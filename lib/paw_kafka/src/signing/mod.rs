@@ -1,8 +1,8 @@
 //! Kotlin-compatible P-256/SHA-256 Kafka record signing and observational validation.
 //! Validation never filters Kafka records. Warnings go only to private Team Logs.
 
-use chrono::{DateTime, Utc};
 use thiserror::Error;
+use time::OffsetDateTime;
 
 mod key_catalog;
 mod key_catalog_tools;
@@ -27,13 +27,16 @@ pub enum KeyError {
     #[error("unknown key id: {key_id}")]
     UnknownKeyId { key_id: String },
     #[error(
-        "signing key no longer valid after {not_valid_after}, revocation recorded at {recorded_revocation}, reference time {reference_time}"
+        "signing key no longer valid after {}, revocation recorded at {}, reference time {}",
+        display_utc(.not_valid_after),
+        display_utc(.recorded_revocation),
+        display_utc(.reference_time)
     )]
     KeyRevoked {
         key_id: &'static str,
-        not_valid_after: DateTime<Utc>,
-        recorded_revocation: DateTime<Utc>,
-        reference_time: DateTime<Utc>,
+        not_valid_after: OffsetDateTime,
+        recorded_revocation: OffsetDateTime,
+        reference_time: OffsetDateTime,
     },
     #[error("invalid revocation date time: {provided_time_as_string}")]
     InvalidRevocationDateTime { provided_time_as_string: String },
@@ -67,6 +70,13 @@ pub enum SignerSetupError {
     NotActive { key_id: String },
     #[error("private signing key does not match the public key registered for {key_id}")]
     KeyMismatch { key_id: String },
+}
+
+/// Formats like the previous Chrono `Display`, e.g. `2026-10-01 12:30:00 UTC`.
+fn display_utc(value: &OffsetDateTime) -> String {
+    let rfc3339 = types::time::format_rfc3339(*value);
+    let without_zone = rfc3339.strip_suffix('Z').unwrap_or(&rfc3339);
+    format!("{} UTC", without_zone.replacen('T', " ", 1))
 }
 
 #[derive(Debug, Error)]

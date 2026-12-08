@@ -5,7 +5,8 @@ edition.workspace = true
 
 [dependencies]
 interne_hendelser = { path = "../interne_hendelser" }
+types = { path = "../types" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 uuid = { workspace = true, features = ["serde"] }
-chrono = { workspace = true, features = ["serde"] }
+time = { workspace = true }

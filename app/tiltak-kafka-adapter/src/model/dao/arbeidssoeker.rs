@@ -1,13 +1,13 @@
-use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use std::fmt;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(sqlx::FromRow)]
 pub struct ArbeidssoekerRow {
     pub periode_id: Uuid,
     pub identitetsnummer: String,
-    pub periode_startet: DateTime<Utc>,
+    pub periode_startet: OffsetDateTime,
 }
 
 impl fmt::Debug for ArbeidssoekerRow {
@@ -147,7 +147,7 @@ mod tests {
         let row = ArbeidssoekerRow {
             periode_id: Uuid::nil(),
             identitetsnummer: "12345678901".to_string(),
-            periode_startet: Utc::now(),
+            periode_startet: OffsetDateTime::now_utc(),
         };
         assert!(!format!("{row:?}").contains("12345678901"));
     }

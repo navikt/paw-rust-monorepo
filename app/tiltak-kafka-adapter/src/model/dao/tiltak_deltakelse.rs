@@ -1,6 +1,6 @@
-use chrono::{DateTime, Utc};
 use mulighetsrommet::vo::{Deltakelse, TiltakshistorikkOpphav};
 use sqlx::{Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, sqlx::Type)]
@@ -15,14 +15,14 @@ pub enum TiltakOpphav {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, sqlx::FromRow)]
 pub struct TiltakDeltakelseRow {
     pub deltakelse_id: Uuid,
-    pub oppdatert_tidspunkt: DateTime<Utc>,
+    pub oppdatert_tidspunkt: OffsetDateTime,
     pub opphav: TiltakOpphav,
 }
 
 impl TiltakDeltakelseRow {
     pub fn new(
         deltakelse_id: Uuid,
-        oppdatert_tidspunkt: DateTime<Utc>,
+        oppdatert_tidspunkt: OffsetDateTime,
         opphav: TiltakOpphav,
     ) -> Self {
         Self {
@@ -84,7 +84,7 @@ pub async fn erstatt(
     .await?;
 
     let deltakelse_id: Vec<Uuid> = rows.iter().map(|row| row.deltakelse_id).collect();
-    let oppdatert_tidspunkt: Vec<DateTime<Utc>> =
+    let oppdatert_tidspunkt: Vec<OffsetDateTime> =
         rows.iter().map(|row| row.oppdatert_tidspunkt).collect();
     let opphav: Vec<TiltakOpphav> = rows.iter().map(|row| row.opphav.clone()).collect();
     let result = sqlx::query(

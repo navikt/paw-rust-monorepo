@@ -1,10 +1,10 @@
 use crate::domain::hendelse_logg_status::HendelseLoggStatus::OppgaveFinnesAllerede;
 use crate::domain::oppgave_type::OppgaveType;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use prometheus::{Gauge, register_gauge};
 use sqlx::{Postgres, Transaction};
 use std::sync::LazyLock;
+use time::OffsetDateTime;
 
 static GJENTATTE_FORSOK_GJENNOMSNITT: LazyLock<Gauge> = LazyLock::new(|| {
     register_gauge!(
@@ -15,7 +15,7 @@ static GJENTATTE_FORSOK_GJENNOMSNITT: LazyLock<Gauge> = LazyLock::new(|| {
 });
 
 pub async fn oppdater(
-    fra_tidspunkt: DateTime<Utc>,
+    fra_tidspunkt: OffsetDateTime,
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<()> {
     let gjennomsnitt = hent_gjentatte_forsok_gjennomsnitt(fra_tidspunkt, transaction).await?;
@@ -24,7 +24,7 @@ pub async fn oppdater(
 }
 
 async fn hent_gjentatte_forsok_gjennomsnitt(
-    fra_tidspunkt: DateTime<Utc>,
+    fra_tidspunkt: OffsetDateTime,
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<f64> {
     let gjennomsnitt: Option<f64> = sqlx::query_scalar(
@@ -62,7 +62,6 @@ mod tests {
     use crate::domain::oppgave_status::OppgaveStatus::Ubehandlet;
     use crate::domain::oppgave_type::OppgaveType::{AvvistUnder18, VurderOppholdsstatus};
     use anyhow::Result;
-    use chrono::{TimeZone, Utc};
     use postgres_testcontainer::postgres::setup_postgres_container;
     use types::arbeidssoeker_id::ArbeidssoekerId;
     use types::identitetsnummer::Identitetsnummer;
@@ -77,8 +76,8 @@ mod tests {
         sqlx::migrate!("./migrations").run(&pg_pool).await?;
         let mut tx = pg_pool.begin().await?;
 
-        let tidspunkt_etter_cutoff = Utc.with_ymd_and_hms(2026, 3, 15, 10, 0, 0).unwrap();
-        let tidspunkt_foer_cutoff = Utc.with_ymd_and_hms(2026, 3, 9, 0, 0, 0).unwrap();
+        let tidspunkt_etter_cutoff = ::types::time::parse_rfc3339("2026-03-15T10:00:00Z")?;
+        let tidspunkt_foer_cutoff = ::types::time::parse_rfc3339("2026-03-09T00:00:00Z")?;
 
         // Person 1: to ekstra forsøk etter cutoff (AvvistUnder18)
         let avvist_med_to_forsok = Oppgave::new(
@@ -171,7 +170,7 @@ mod tests {
         tx.commit().await?;
 
         let mut tx = pg_pool.begin().await?;
-        let cutoff = Utc.with_ymd_and_hms(2026, 3, 10, 0, 0, 0).unwrap();
+        let cutoff = ::types::time::parse_rfc3339("2026-03-10T00:00:00Z")?;
         let gjennomsnitt = hent_gjentatte_forsok_gjennomsnitt(cutoff, &mut tx).await?;
 
         // Person 1: 2 forsøk, person 2: 0 forsøk → gjennomsnitt = 1.0 (VurderOppholdsstatus filtreres bort)

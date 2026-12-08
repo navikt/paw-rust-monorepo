@@ -100,7 +100,7 @@ async fn side(
     let toppfelt_data = sporringer::hent_toppfelt(&mut tx)
         .await
         .map_err(intern_feil)?;
-    let toppfelt = faner::toppfelt(&toppfelt_data, chrono::Utc::now());
+    let toppfelt = faner::toppfelt(&toppfelt_data, time::OffsetDateTime::now_utc());
     let innhold = fane_innhold(
         &mut tx,
         state.hwm_version,
@@ -256,7 +256,7 @@ async fn toppfelt_fragment(State(state): State<VisState>) -> Result<Markup, Stat
     let toppfelt = sporringer::hent_toppfelt(&mut tx)
         .await
         .map_err(intern_feil)?;
-    Ok(faner::toppfelt(&toppfelt, chrono::Utc::now()))
+    Ok(faner::toppfelt(&toppfelt, time::OffsetDateTime::now_utc()))
 }
 
 async fn fane_innhold(

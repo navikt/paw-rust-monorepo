@@ -3,18 +3,20 @@ use crate::leesah::opplysninger::common::adresse::{
     Vegadresse,
 };
 use avro_types::date::EpochDate;
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use time::Date;
 
 #[serde_as]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Kontaktadresse {
+    #[serde(default)]
     #[serde_as(as = "Option<EpochDate>")]
-    pub gyldig_fra_og_med: Option<NaiveDate>,
+    pub gyldig_fra_og_med: Option<Date>,
+    #[serde(default)]
     #[serde_as(as = "Option<EpochDate>")]
-    pub gyldig_til_og_med: Option<NaiveDate>,
+    pub gyldig_til_og_med: Option<Date>,
     #[serde(rename = "type")]
     pub kontaktadresse_type: String,
     pub co_adressenavn: Option<String>,

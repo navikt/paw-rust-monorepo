@@ -1,16 +1,18 @@
 use crate::model::parse::{EnumTypeParseError, enum_type_not_found};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use strum::{AsRefStr, EnumString};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bekreftelse {
     pub id: Uuid,
-    pub gjelder_fra: DateTime<Utc>,
-    pub gjelder_til: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub gjelder_fra: OffsetDateTime,
+    #[serde(with = "::types::time::utc")]
+    pub gjelder_til: OffsetDateTime,
     pub har_jobbet: bool,
     pub vil_fortsette: bool,
     pub bekreftelsesloesning: Bekreftelsesloesning,

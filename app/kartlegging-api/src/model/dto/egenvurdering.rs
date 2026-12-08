@@ -1,6 +1,6 @@
 use crate::model::dto::profilering::ProfilertTil;
-use chrono::{DateTime, Utc};
 use serde::Serialize;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Serialize)]
@@ -8,5 +8,6 @@ use uuid::Uuid;
 pub struct Egenvurdering {
     pub id: Uuid,
     pub egenvurdert_til: ProfilertTil,
-    pub tidspunkt: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub tidspunkt: OffsetDateTime,
 }

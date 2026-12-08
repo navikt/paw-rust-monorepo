@@ -1,7 +1,7 @@
-use chrono::{DateTime, Utc};
 use interne_hendelser::vo::Opplysning;
 use regler_arbeidssoeker::{regelmotor::Evaluering, regler::regelsett::Evalueringsresultat};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use crate::{
     dao::regel_evaluering::{RegelEvaluering, Status},
@@ -10,7 +10,8 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stoppet {
-    pub tidspunkt: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub tidspunkt: OffsetDateTime,
     pub utfoert_av: BrukerType,
 }
 
@@ -41,7 +42,7 @@ impl Tilstand {
 
     pub fn registrer_nye_opplysninger(
         self,
-        tidspunkt: chrono::DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
         opplysninger: Vec<Opplysning>,
     ) -> Self {
         let opplysning_med_evaluering = OpplysningerMedEvaluering {
@@ -56,11 +57,7 @@ impl Tilstand {
         }
     }
 
-    pub fn registrer_evaluering(
-        self,
-        tidspunkt: chrono::DateTime<Utc>,
-        evaluering: Evaluering,
-    ) -> Self {
+    pub fn registrer_evaluering(self, tidspunkt: OffsetDateTime, evaluering: Evaluering) -> Self {
         let (status, regel_ideer) = match evaluering.resultat {
             Evalueringsresultat::Godkjent { regel_ider } => (Status::Godkjent, regel_ider),
             Evalueringsresultat::Avvist { regel_ider } => (Status::Avvist, regel_ider),
@@ -164,6 +161,7 @@ pub enum Endring {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpplysningerMedEvaluering {
     pub opplysninger: Vec<Opplysning>,
-    pub oppdatert: DateTime<Utc>,
+    #[serde(with = "::types::time::utc")]
+    pub oppdatert: OffsetDateTime,
     pub evaluering: Option<RegelEvaluering>,
 }

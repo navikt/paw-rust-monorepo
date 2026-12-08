@@ -1,7 +1,7 @@
-use crate::model::sort::SortOrder;
-use chrono::{NaiveDate, Utc};
-use sqlx::{FromRow, Postgres, Transaction};
 use crate::model::dto::navn::Navn;
+use crate::model::sort::SortOrder;
+use sqlx::{FromRow, Postgres, Transaction};
+use time::{Date, OffsetDateTime};
 
 #[derive(Debug, FromRow)]
 pub(crate) struct ArbeidssoekerRow {
@@ -38,7 +38,7 @@ pub async fn count_by_kontortilknytning(
     tx: &mut Transaction<'_, Postgres>,
     kontor_id: &str,
     kontor_typer: &Vec<String>,
-    ledig_siden: &Option<NaiveDate>,
+    ledig_siden: &Option<Date>,
 ) -> anyhow::Result<i64> {
     tracing::debug!("Count arbeidssøkere by kontortilknytning");
     let count = match ledig_siden {
@@ -155,7 +155,7 @@ pub async fn select_by_kontortilknytning(
     tx: &mut Transaction<'_, Postgres>,
     kontor_id: &str,
     kontor_typer: &Vec<String>,
-    ledig_siden: &Option<NaiveDate>,
+    ledig_siden: &Option<Date>,
     offset: i32,
     limit: i32,
     sort_order: &SortOrder,
@@ -273,7 +273,7 @@ pub async fn insert<'a>(
     .bind(&row.fornavn)
     .bind(&row.mellomnavn)
     .bind(&row.etternavn)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -302,7 +302,7 @@ pub async fn update<'a>(
     .bind(&row.fornavn)
     .bind(&row.mellomnavn)
     .bind(&row.etternavn)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -330,7 +330,7 @@ pub async fn update_navn<'a>(
     .bind(&navn.fornavn())
     .bind(&navn.mellomnavn())
     .bind(&navn.etternavn())
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -344,9 +344,9 @@ mod tests {
     use crate::model::dao::kontortilknytning;
     use crate::model::dao::kontortilknytning::KontortilknytningRow;
     use crate::model::dto::kontortilknytning::KontorType;
-    use chrono::{DateTime, Duration};
     use postgres_testcontainer::postgres::setup_postgres_container;
     use sqlx::PgPool;
+    use time::{Duration, OffsetDateTime};
     use uuid::Uuid;
 
     const NOE_KONTOR_ID: &str = "4242";
@@ -363,7 +363,7 @@ mod tests {
         let id_4: i64 = 20004; // Aktiv kartlegging uten ledighet, én avsluttet med ledighet
         let id_5: i64 = 20005; // Avsluttet kartlegging med ledighet
         let id_6: i64 = 20006; // Avsluttet kartlegging uten ledighet
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
 
         for id in [id_1, id_2, id_3, id_4, id_5, id_6] {
             context.insert_arbeidssoeker(&mut tx, id).await;
@@ -515,7 +515,7 @@ mod tests {
         async fn count_arbeidssoekere(
             &self,
             tx: &mut Transaction<'_, Postgres>,
-            ledig_siden: &Option<DateTime<Utc>>,
+            ledig_siden: &Option<OffsetDateTime>,
         ) -> i64 {
             let kontor_typer: Vec<String> = vec![
                 KontorType::Arena.as_ref().to_string(),
@@ -526,7 +526,7 @@ mod tests {
                 tx,
                 NOE_KONTOR_ID,
                 &kontor_typer,
-                &ledig_siden.map(|d| d.date_naive()),
+                &ledig_siden.map(|d| d.date()),
             )
             .await
             .expect("Kunne ikke telle arbeidssøkere")
@@ -535,7 +535,7 @@ mod tests {
         async fn select_arbeidssoekere(
             &self,
             tx: &mut Transaction<'_, Postgres>,
-            ledig_siden: &Option<DateTime<Utc>>,
+            ledig_siden: &Option<OffsetDateTime>,
         ) -> Vec<ArbeidssoekerRow> {
             let kontor_typer: Vec<String> = vec![
                 KontorType::Arena.as_ref().to_string(),
@@ -546,7 +546,7 @@ mod tests {
                 tx,
                 NOE_KONTOR_ID,
                 &kontor_typer,
-                &ledig_siden.map(|d| d.date_naive()),
+                &ledig_siden.map(|d| d.date()),
                 0,
                 100,
                 &SortOrder::Descending,
@@ -586,7 +586,7 @@ mod tests {
                     NOE_KONTOR_ID.to_string(),
                     "Testkontor".to_string(),
                     kontor_type.as_ref().to_string(),
-                    Utc::now(),
+                    OffsetDateTime::now_utc(),
                 ),
             )
             .await
@@ -597,8 +597,8 @@ mod tests {
             &self,
             tx: &mut Transaction<'_, Postgres>,
             arbeidssoeker_id: i64,
-            arbeidssoeker_fra: DateTime<Utc>,
-            arbeidsledig_fra: Option<DateTime<Utc>>,
+            arbeidssoeker_fra: OffsetDateTime,
+            arbeidsledig_fra: Option<OffsetDateTime>,
         ) {
             kartlegging::insert(
                 tx,
@@ -618,9 +618,9 @@ mod tests {
             &self,
             tx: &mut Transaction<'_, Postgres>,
             arbeidssoeker_id: i64,
-            arbeidssoeker_fra: DateTime<Utc>,
-            arbeidssoeker_til: DateTime<Utc>,
-            arbeidsledig_fra: Option<DateTime<Utc>>,
+            arbeidssoeker_fra: OffsetDateTime,
+            arbeidssoeker_til: OffsetDateTime,
+            arbeidsledig_fra: Option<OffsetDateTime>,
         ) {
             kartlegging::insert(
                 tx,

@@ -1,6 +1,7 @@
 use opentelemetry::trace::TraceContextExt;
 use paw_rust_base::git;
 use std::fmt::Write as FmtWrite;
+use time::OffsetDateTime;
 use tracing::{Event, Subscriber};
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
@@ -33,11 +34,11 @@ where
         write!(&mut writer, "{{")?;
 
         // Add timestamp
-        let now = chrono::Utc::now();
+        let now = OffsetDateTime::now_utc();
         write!(
             &mut writer,
             "\"timestamp\":{}",
-            json_string(&now.to_rfc3339())
+            json_string(&::types::time::format_rfc3339_offset(now))
         )?;
 
         // Add level

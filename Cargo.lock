@@ -140,7 +140,6 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bekreftelse_interne_hendelser",
- "chrono",
  "eksterne_hendelser",
  "interne_hendelser",
  "itertools 0.15.0",
@@ -167,21 +166,14 @@ dependencies = [
  "testcontainers",
  "thiserror 2.0.21",
  "tiltak_hendelser",
+ "time",
  "tokio",
  "toml",
  "tower",
  "tower-http 0.7.1",
  "tracing",
+ "types",
  "uuid",
-]
-
-[[package]]
-name = "arc-swap"
-version = "1.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
-dependencies = [
- "rustversion",
 ]
 
 [[package]]
@@ -269,9 +261,9 @@ name = "avro_types"
 version = "0.1.0"
 dependencies = [
  "apache-avro",
- "chrono",
  "serde",
  "serde_with",
+ "time",
 ]
 
 [[package]]
@@ -377,10 +369,11 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 name = "bekreftelse_interne_hendelser"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "interne_hendelser",
  "serde",
  "serde_json",
+ "time",
+ "types",
  "uuid",
 ]
 
@@ -610,10 +603,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -837,11 +828,12 @@ dependencies = [
 name = "dab_oppfolgingperioder"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "strum",
  "thiserror 2.0.21",
+ "time",
+ "types",
  "uuid",
 ]
 
@@ -918,34 +910,6 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 dependencies = [
  "serde_core",
 ]
-
-[[package]]
-name = "derive_more"
-version = "2.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134"
-dependencies = [
- "derive_more-impl",
-]
-
-[[package]]
-name = "derive_more-impl"
-version = "2.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "799a97264921d8623a957f6c3b9011f3b5492f557bbb7a5a19b7fa6d06ba8dcb"
-dependencies = [
- "proc-macro2",
- "quote",
- "rustc_version",
- "syn 2.0.119",
- "unicode-xid",
-]
-
-[[package]]
-name = "destructure_traitobject"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c877555693c14d2f84191cfd3ad8582790fc52b5e2274b40b59cf5f5cea25c7"
 
 [[package]]
 name = "digest"
@@ -1082,7 +1046,6 @@ dependencies = [
 name = "eksterne_hendelser"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "mockito",
  "paw_avro_serde",
  "schema_registry_converter",
@@ -1092,7 +1055,9 @@ dependencies = [
  "serde_with",
  "strum",
  "thiserror 2.0.21",
+ "time",
  "tokio",
+ "types",
  "uuid",
 ]
 
@@ -1693,12 +1658,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
-name = "humantime"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
-
-[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1976,11 +1935,12 @@ dependencies = [
 name = "interne_hendelser"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "serde_with",
  "strum",
+ "time",
+ "types",
  "uuid",
 ]
 
@@ -2089,6 +2049,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
 dependencies = [
  "jiff-core 1.1.0",
+ "jiff-tzdb 1.0.0",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
@@ -2280,7 +2241,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "chrono",
  "paw_kafka",
  "paw_observability",
  "paw_rust_base",
@@ -2292,9 +2252,11 @@ dependencies = [
  "serde-env-field",
  "serde_json",
  "sqlx",
+ "time",
  "tokio",
  "toml",
  "tracing",
+ "types",
 ]
 
 [[package]]
@@ -2314,7 +2276,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "chrono",
  "dab_oppfolgingperioder",
  "eksterne_hendelser",
  "errors",
@@ -2354,6 +2315,7 @@ dependencies = [
  "test_data_generator",
  "texas_client",
  "thiserror 2.0.21",
+ "time",
  "token_client_stub",
  "tokio",
  "tower",
@@ -2451,44 +2413,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
-name = "log-mdc"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a94d21414c1f4a51209ad204c1776a3d0765002c76c6abcb602a6f09f1e881c7"
-
-[[package]]
-name = "log4rs"
-version = "1.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e947bb896e702c711fccc2bf02ab2abb6072910693818d1d6b07ee2b9dfd86c"
-dependencies = [
- "anyhow",
- "arc-swap",
- "chrono",
- "derive_more",
- "fnv",
- "humantime",
- "libc",
- "log",
- "log-mdc",
- "mock_instant",
- "parking_lot",
- "rand 0.9.5",
- "serde",
- "serde-value",
- "serde_json",
- "serde_yaml",
- "thiserror 2.0.21",
- "thread-id",
- "typemap-ors",
- "unicode-segmentation",
- "winapi",
-]
 
 [[package]]
 name = "lru-slab"
@@ -2594,12 +2518,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mock_instant"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bb517913cfcfb9eeda59f36020269075a152701a01606c612f547e4890be399"
-
-[[package]]
 name = "mockito"
 version = "1.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2628,10 +2546,11 @@ dependencies = [
 name = "mulighetsrommet"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "strum",
+ "time",
+ "types",
  "uuid",
 ]
 
@@ -2957,15 +2876,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
-name = "ordered-float"
-version = "2.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68f19d67e5a2795c94e73e0bb1cc1a7edeb2e28efd39e2e1c9b7a40c1108b11c"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "ouroboros"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3083,7 +2993,6 @@ dependencies = [
  "apache-avro",
  "axum",
  "base64 0.23.1",
- "chrono",
  "futures",
  "maud",
  "oauth2",
@@ -3099,10 +3008,12 @@ dependencies = [
  "serde_json",
  "strum",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "toml",
  "tower-http 0.7.1",
  "tracing",
+ "types",
  "uuid",
 ]
 
@@ -3112,10 +3023,11 @@ version = "0.1.0"
 dependencies = [
  "apache-avro",
  "avro_types",
- "chrono",
  "serde",
  "serde_with",
  "thiserror 2.0.21",
+ "time",
+ "types",
 ]
 
 [[package]]
@@ -3137,11 +3049,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "chrono",
  "errors",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
+ "time",
  "tracing",
+ "types",
  "utoipa",
  "uuid",
 ]
@@ -3152,7 +3066,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "chrono",
  "futures",
  "log",
  "opentelemetry",
@@ -3166,13 +3079,16 @@ dependencies = [
  "rdkafka",
  "serde",
  "serde-env-field",
+ "serde_json",
  "sqlx",
  "strum",
  "strum_macros",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "tracing-opentelemetry",
+ "types",
  "zeroize",
 ]
 
@@ -3228,7 +3144,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "chrono",
  "opentelemetry",
  "opentelemetry-http",
  "opentelemetry-otlp",
@@ -3240,6 +3155,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tonic",
  "tower",
@@ -3247,6 +3163,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "types",
 ]
 
 [[package]]
@@ -3258,6 +3175,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde-env-field",
+ "serde_json",
  "temp-env",
  "thiserror 2.0.21",
  "tokio",
@@ -3282,12 +3200,13 @@ dependencies = [
 name = "paw_team_logs"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "prometheus",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "time",
  "tokio",
+ "types",
 ]
 
 [[package]]
@@ -3296,7 +3215,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "chrono",
  "interne_hendelser",
  "serde",
  "serde_json",
@@ -3305,7 +3223,9 @@ dependencies = [
  "testcontainers-modules",
  "texas_client",
  "thiserror 2.0.21",
+ "time",
  "tokio",
+ "types",
  "uuid",
 ]
 
@@ -3371,10 +3291,10 @@ dependencies = [
 name = "pdl_api_mock"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "mockito",
  "serde",
  "serde_json",
+ "time",
 ]
 
 [[package]]
@@ -3411,16 +3331,17 @@ version = "0.1.0"
 dependencies = [
  "apache-avro",
  "avro_types",
- "chrono",
  "mockito",
  "paw_avro_serde",
  "schema_registry_converter",
  "schema_registry_mock",
  "serde",
+ "serde_json",
  "serde_with",
  "strum",
  "test_data_generator",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "uuid",
 ]
@@ -3999,14 +3920,15 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 name = "regler_arbeidssoeker"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "interne_hendelser",
+ "jiff 1.1.0",
  "paw_rust_base",
  "pdl_graphql",
  "serde",
  "serde-env-field",
  "strum",
  "thiserror 2.0.21",
+ "time",
  "types",
 ]
 
@@ -4429,16 +4351,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde-value"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c"
-dependencies = [
- "ordered-float",
- "serde",
-]
-
-[[package]]
 name = "serde_bytes"
 version = "0.11.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4753,7 +4665,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cfg-if",
- "chrono",
  "crc",
  "crossbeam-queue",
  "either",
@@ -4774,6 +4685,7 @@ dependencies = [
  "sha2",
  "smallvec",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -4830,7 +4742,6 @@ dependencies = [
  "bitflags",
  "byteorder",
  "bytes",
- "chrono",
  "crc",
  "digest",
  "dotenvy",
@@ -4845,6 +4756,7 @@ dependencies = [
  "sha2",
  "sqlx-core",
  "thiserror 2.0.21",
+ "time",
  "tracing",
  "uuid",
 ]
@@ -4859,7 +4771,6 @@ dependencies = [
  "base64 0.22.1",
  "bitflags",
  "byteorder",
- "chrono",
  "crc",
  "dotenvy",
  "etcetera",
@@ -4881,6 +4792,7 @@ dependencies = [
  "sqlx-core",
  "stringprep",
  "thiserror 2.0.21",
+ "time",
  "tracing",
  "uuid",
  "whoami",
@@ -4893,7 +4805,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
 dependencies = [
  "atoi",
- "chrono",
  "flume",
  "form_urlencoded",
  "futures-channel",
@@ -4907,6 +4818,7 @@ dependencies = [
  "serde",
  "sqlx-core",
  "thiserror 2.0.21",
+ "time",
  "tracing",
  "url",
  "uuid",
@@ -5080,11 +4992,9 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
- "chrono",
  "errors",
  "futures",
  "log",
- "log4rs",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
@@ -5117,7 +5027,6 @@ name = "test_data_generator"
 version = "0.1.0"
 dependencies = [
  "apache-avro",
- "chrono",
  "dab_oppfolgingperioder",
  "eksterne_hendelser",
  "paw_avro_serde",
@@ -5126,6 +5035,8 @@ dependencies = [
  "schema_registry_converter",
  "serde",
  "serde_json",
+ "time",
+ "types",
  "uuid",
 ]
 
@@ -5225,16 +5136,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "thread-id"
-version = "5.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2010d27add3f3240c1fef7959f46c814487b216baee662af53be645ba7831c07"
-dependencies = [
- "libc",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "thread_local"
 version = "1.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5249,7 +5150,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "chrono",
  "errors",
  "jsonschema",
  "mockito",
@@ -5267,6 +5167,7 @@ dependencies = [
  "strum",
  "texas_client",
  "thiserror 2.0.21",
+ "time",
  "token_client_stub",
  "tokio",
  "tracing",
@@ -5281,7 +5182,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "chrono",
  "eksterne_hendelser",
  "errors",
  "mockito",
@@ -5311,9 +5211,11 @@ dependencies = [
  "texas_client",
  "thiserror 2.0.21",
  "tiltak_hendelser",
+ "time",
  "token_client_stub",
  "tokio",
  "tracing",
+ "types",
  "uuid",
 ]
 
@@ -5745,15 +5647,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
 
 [[package]]
-name = "typemap-ors"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a68c24b707f02dd18f1e4ccceb9d49f2058c2fb86384ef9972592904d7a28867"
-dependencies = [
- "unsafe-any-ors",
-]
-
-[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5763,6 +5656,9 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 name = "types"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "time",
  "uuid",
 ]
 
@@ -5804,27 +5700,6 @@ name = "unicode-properties"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
-
-[[package]]
-name = "unicode-segmentation"
-version = "1.13.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
-
-[[package]]
-name = "unicode-xid"
-version = "0.2.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
-
-[[package]]
-name = "unsafe-any-ors"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0a303d30665362d9680d7d91d78b23f5f899504d4f08b3c4cf08d055d87c0ad"
-dependencies = [
- "destructure_traitobject",
-]
 
 [[package]]
 name = "unsafe-libyaml"
@@ -5914,7 +5789,6 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
- "chrono",
  "futures",
  "graphql_client",
  "interne_hendelser",
@@ -5941,6 +5815,7 @@ dependencies = [
  "temp-env",
  "texas_client",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "toml",
  "tracing",
@@ -6030,7 +5905,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "chrono",
  "errors",
  "interne_hendelser",
  "mockito",
@@ -6051,6 +5925,7 @@ dependencies = [
  "strum",
  "texas_client",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "types",

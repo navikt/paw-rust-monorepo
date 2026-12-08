@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use super::{Bruker, TidspunktFraKilde, unix_timestamp};
 
@@ -7,7 +7,7 @@ use super::{Bruker, TidspunktFraKilde, unix_timestamp};
 #[serde(rename_all = "camelCase")]
 pub struct Metadata {
     #[serde(with = "unix_timestamp")]
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
     pub utfoert_av: Bruker,
     pub kilde: String,
     pub aarsak: String,

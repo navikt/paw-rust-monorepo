@@ -1,4 +1,5 @@
 use interne_hendelser::Startet;
+use time::{OffsetDateTime, PrimitiveDateTime, UtcOffset};
 use types::identitetsnummer::Identitetsnummer;
 
 use crate::{
@@ -12,9 +13,9 @@ pub async fn skriv_periode_data(
     arbeidssoeker_id: Option<i64>,
     identitetsnummer: &str,
     stoppet: Option<serde_json::Value>,
-    sist_oppdatert: chrono::DateTime<chrono::Utc>,
+    sist_oppdatert: OffsetDateTime,
     trenger_kontroll: bool,
-    siste_kontroll_tidspunkt: Option<chrono::DateTime<chrono::Utc>>,
+    siste_kontroll_tidspunkt: Option<OffsetDateTime>,
     tilstand: Option<super::tilstand::Tilstand>,
     bekreftet: bool,
 ) -> Result<(), sqlx::Error> {
@@ -38,9 +39,15 @@ pub async fn skriv_periode_data(
     .bind(arbeidssoeker_id)
     .bind(identitetsnummer)
     .bind(&stoppet)
-    .bind(sist_oppdatert.naive_utc())
+    .bind({
+        let utc = sist_oppdatert.to_offset(UtcOffset::UTC);
+        PrimitiveDateTime::new(utc.date(), utc.time())
+    })
     .bind(trenger_kontroll)
-    .bind(siste_kontroll_tidspunkt.map(|t| t.naive_utc()))
+    .bind(siste_kontroll_tidspunkt.map(|t| {
+        let utc = t.to_offset(UtcOffset::UTC);
+        PrimitiveDateTime::new(utc.date(), utc.time())
+    }))
     .bind(&tilstand_json)
     .bind(bekreftet)
     .execute(&mut **tx)

@@ -2,19 +2,19 @@ use crate::model::dao::bekreftelse::BekreftelseRow;
 use crate::model::dao::kartlegging::KartleggingRow;
 use crate::model::dao::{bekreftelse, kartlegging};
 use crate::model::error::LogicError;
-use chrono::{DateTime, Utc};
 use eksterne_hendelser::bekreftelse::bekreftelse::Bekreftelse;
 use sqlx::{Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub(crate) async fn utled_arbeidsledighet_for_periode_med_aktiv_kartlegging<'a>(
     tx: &mut Transaction<'_, Postgres>,
     arbeidssoeker_id: &'a i64,
     periode_id: &'a Uuid,
-    periode_startet: &'a DateTime<Utc>,
-    arbeidsledig_fra: &'a Option<DateTime<Utc>>,
+    periode_startet: &'a OffsetDateTime,
+    arbeidsledig_fra: &'a Option<OffsetDateTime>,
     periode_gap_grense_for_ledighet: i64,
-) -> anyhow::Result<Option<DateTime<Utc>>> {
+) -> anyhow::Result<Option<OffsetDateTime>> {
     let arbeidsledighet = match arbeidsledig_fra.clone() {
         // Bruk ledighet fra aktiv kartlegging
         Some(arbeidssledig_fra) => Some(arbeidssledig_fra),
@@ -50,9 +50,9 @@ pub(crate) async fn utled_arbeidsledighet_for_periode_uten_aktiv_kartlegging<'a>
     tx: &mut Transaction<'_, Postgres>,
     arbeidssoeker_id: &'a i64,
     periode_id: &'a Uuid,
-    periode_startet: &'a DateTime<Utc>,
+    periode_startet: &'a OffsetDateTime,
     periode_gap_grense_for_ledighet: i64,
-) -> anyhow::Result<Option<DateTime<Utc>>> {
+) -> anyhow::Result<Option<OffsetDateTime>> {
     // Hent bekreftelser for periode-id
     let bekreftelse_rows = bekreftelse::select_by_periode_id(tx, periode_id).await?;
 
@@ -84,7 +84,7 @@ pub(crate) async fn utled_arbeidsledighet_for_bekreftelse<'a>(
     kartlegging_row: &KartleggingRow,
     bekreftelse_rows: &Vec<BekreftelseRow>,
     periode_gap_grense_for_ledighet: i64,
-) -> anyhow::Result<Option<DateTime<Utc>>> {
+) -> anyhow::Result<Option<OffsetDateTime>> {
     if hendelse.svar.har_jobbet_i_denne_perioden {
         // Nuller ut ledighet hvis arbeidssøker har jobbet
         Ok(None)
@@ -122,8 +122,8 @@ pub(crate) async fn utled_arbeidsledighet_for_bekreftelse<'a>(
 
 fn utled_arbeidsledighet_fra_bekreftelse_rows<'a>(
     bekreftelse_rows: &'a Vec<BekreftelseRow>,
-    periode_startet: &'a DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
+    periode_startet: &'a OffsetDateTime,
+) -> Option<OffsetDateTime> {
     let mut arbeidsledighet = None;
 
     for row in bekreftelse_rows {
@@ -147,9 +147,9 @@ async fn utled_arbeidsledig_fra_tidligere_kartlegging<'a>(
     tx: &mut Transaction<'_, Postgres>,
     arbeidssoeker_id: &'a i64,
     periode_id: &'a Uuid,
-    periode_startet: &'a DateTime<Utc>,
+    periode_startet: &'a OffsetDateTime,
     periode_gap_grense_for_ledighet: i64,
-) -> anyhow::Result<Option<DateTime<Utc>>> {
+) -> anyhow::Result<Option<OffsetDateTime>> {
     let kartlegging_rows = kartlegging::select_by_arbeidssoeker_id(tx, arbeidssoeker_id).await?;
 
     let arbeidsledighet = utled_arbeidsledig_fra_tidligere_kartlegging_rows(
@@ -164,10 +164,10 @@ async fn utled_arbeidsledig_fra_tidligere_kartlegging<'a>(
 
 fn utled_arbeidsledig_fra_tidligere_kartlegging_rows<'a>(
     periode_id: &'a Uuid,
-    periode_startet: &'a DateTime<Utc>,
+    periode_startet: &'a OffsetDateTime,
     kartlegging_rows: &'a Vec<KartleggingRow>,
     periode_gap_grense_for_ledighet: i64,
-) -> anyhow::Result<Option<DateTime<Utc>>> {
+) -> anyhow::Result<Option<OffsetDateTime>> {
     let kartlegging_row = kartlegging_rows
         .iter()
         .filter(|&row| row.periode_id != *periode_id)
@@ -191,7 +191,7 @@ fn utled_arbeidsledig_fra_tidligere_kartlegging_rows<'a>(
 
                         // Om det er mindre enn periode_gap_grense_dager dager siden tidligere periode
                         // ble avsluttet, bruk ledighet fra den
-                        if periode_gap.num_days() < periode_gap_grense_for_ledighet {
+                        if periode_gap.whole_days() < periode_gap_grense_for_ledighet {
                             Ok(Some(arbeidsledig_fra))
                         } else {
                             Ok(None)
@@ -210,10 +210,10 @@ mod tests {
     use crate::model::dao::arbeidssoeker::ArbeidssoekerRow;
     use crate::model::dao::bekreftelse::BekreftelseRow;
     use crate::model::dao::kartlegging::KartleggingRow;
-    use chrono::{Duration, TimeZone};
     use eksterne_hendelser::bekreftelse::vo::bekreftelsesloesning::Bekreftelsesloesning;
     use postgres_testcontainer::postgres::setup_postgres_container;
     use sqlx::PgPool;
+    use time::Duration;
     use tracing_test::traced_test;
 
     #[traced_test]
@@ -230,7 +230,7 @@ mod tests {
 
     fn test_utled_arbeidsledighet_fra_bekreftelser(context: &TestContext) {
         let periode_id = context.periode_id_3;
-        let periode_startet = Utc.with_ymd_and_hms(2023, 1, 1, 0, 0, 0).unwrap();
+        let periode_startet = utc_date(2023, 1, 1);
 
         let bekreftelse_row_1 = BekreftelseRow {
             id: Uuid::new_v4(),
@@ -242,7 +242,7 @@ mod tests {
             bekreftelsesloesning: Bekreftelsesloesning::Arbeidssoekerregisteret
                 .as_ref()
                 .to_string(),
-            tidspunkt: Utc::now(),
+            tidspunkt: OffsetDateTime::now_utc(),
         };
 
         let bekreftelse_row_2 = BekreftelseRow {
@@ -255,7 +255,7 @@ mod tests {
             bekreftelsesloesning: Bekreftelsesloesning::Arbeidssoekerregisteret
                 .as_ref()
                 .to_string(),
-            tidspunkt: Utc::now(),
+            tidspunkt: OffsetDateTime::now_utc(),
         };
 
         let bekreftelse_row_3 = BekreftelseRow {
@@ -268,7 +268,7 @@ mod tests {
             bekreftelsesloesning: Bekreftelsesloesning::Arbeidssoekerregisteret
                 .as_ref()
                 .to_string(),
-            tidspunkt: Utc::now(),
+            tidspunkt: OffsetDateTime::now_utc(),
         };
 
         let mut kartlegging_rows = vec![];
@@ -303,7 +303,7 @@ mod tests {
     ) -> anyhow::Result<()> {
         let arbeidssoeker_id = context.arbeidssoeker_id_1;
         let periode_id = context.periode_id_4;
-        let periode_startet = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
+        let periode_startet = utc_date(2024, 1, 1);
 
         let bekreftelse_row = BekreftelseRow {
             id: Uuid::new_v4(),
@@ -315,7 +315,7 @@ mod tests {
             bekreftelsesloesning: Bekreftelsesloesning::Arbeidssoekerregisteret
                 .as_ref()
                 .to_string(),
-            tidspunkt: Utc::now(),
+            tidspunkt: OffsetDateTime::now_utc(),
         };
 
         let mut tx = context.start_tx().await;
@@ -373,7 +373,7 @@ mod tests {
         let identitetsnummer = context.identitetsnummer_5;
         let tidligere_periode_id = context.periode_id_5_1;
         let gjeldende_periode_id = context.periode_id_5_2;
-        let tidligere_periode_startet = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
+        let tidligere_periode_startet = utc_date(2025, 1, 1);
         let tidligere_periode_avsluttet = tidligere_periode_startet + Duration::days(90);
 
         let arbeidssoeker_row = ArbeidssoekerRow {
@@ -407,7 +407,7 @@ mod tests {
             bekreftelsesloesning: Bekreftelsesloesning::Arbeidssoekerregisteret
                 .as_ref()
                 .to_string(),
-            tidspunkt: Utc::now(),
+            tidspunkt: OffsetDateTime::now_utc(),
         };
 
         let mut tx = context.start_tx().await;
@@ -510,9 +510,9 @@ mod tests {
 
     #[test]
     fn utleder_ingen_ledighet_for_perioder_for_start() {
-        let arbeidssoeker_fra = Utc.with_ymd_and_hms(2024, 1, 10, 0, 0, 0).unwrap();
-        let gjelder_fra = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
-        let gjelder_til = Utc.with_ymd_and_hms(2024, 1, 5, 0, 0, 0).unwrap();
+        let arbeidssoeker_fra = utc_date(2024, 1, 10);
+        let gjelder_fra = utc_date(2024, 1, 1);
+        let gjelder_til = utc_date(2024, 1, 5);
         let bekreftelse_row = dummy_bekreftelse_row(gjelder_fra, gjelder_til, false);
         let bekreftelse_rows = vec![bekreftelse_row];
         let arbeidsledighet =
@@ -523,8 +523,8 @@ mod tests {
 
     #[test]
     fn utleder_ingen_ledighet_naar_bekreftelse_slutter_ved_periodestart() {
-        let arbeidssoeker_fra = Utc.with_ymd_and_hms(2024, 1, 10, 0, 0, 0).unwrap();
-        let gjelder_fra = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
+        let arbeidssoeker_fra = utc_date(2024, 1, 10);
+        let gjelder_fra = utc_date(2024, 1, 1);
         let bekreftelse_row = dummy_bekreftelse_row(gjelder_fra, arbeidssoeker_fra, false);
         let bekreftelse_rows = vec![bekreftelse_row];
         let arbeidsledighet =
@@ -535,9 +535,9 @@ mod tests {
 
     #[test]
     fn utleder_start_for_overlap() {
-        let arbeidssoeker_fra = Utc.with_ymd_and_hms(2024, 1, 10, 0, 0, 0).unwrap();
-        let gjelder_fra = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
-        let gjelder_til = Utc.with_ymd_and_hms(2024, 1, 15, 0, 0, 0).unwrap();
+        let arbeidssoeker_fra = utc_date(2024, 1, 10);
+        let gjelder_fra = utc_date(2024, 1, 1);
+        let gjelder_til = utc_date(2024, 1, 15);
         let bekreftelse_row = dummy_bekreftelse_row(gjelder_fra, gjelder_til, false);
         let bekreftelse_rows = vec![bekreftelse_row];
         let arbeidsledighet =
@@ -548,9 +548,9 @@ mod tests {
 
     #[test]
     fn utleder_gjelder_fra_for_perioder_etter_start() {
-        let arbeidssoeker_fra = Utc.with_ymd_and_hms(2024, 1, 10, 0, 0, 0).unwrap();
-        let gjelder_fra = Utc.with_ymd_and_hms(2024, 1, 12, 0, 0, 0).unwrap();
-        let gjelder_til = Utc.with_ymd_and_hms(2024, 1, 15, 0, 0, 0).unwrap();
+        let arbeidssoeker_fra = utc_date(2024, 1, 10);
+        let gjelder_fra = utc_date(2024, 1, 12);
+        let gjelder_til = utc_date(2024, 1, 15);
         let bekreftelse_row = dummy_bekreftelse_row(gjelder_fra, gjelder_til, false);
         let bekreftelse_rows = vec![bekreftelse_row];
         let arbeidsledighet =
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn utleder_gjelder_fra_naar_bekreftelse_starter_ved_periodestart() {
-        let arbeidssoeker_fra = Utc.with_ymd_and_hms(2024, 1, 10, 0, 0, 0).unwrap();
+        let arbeidssoeker_fra = utc_date(2024, 1, 10);
         let gjelder_til = arbeidssoeker_fra + Duration::days(14);
         let bekreftelse_row = dummy_bekreftelse_row(arbeidssoeker_fra, gjelder_til, false);
         let bekreftelse_rows = vec![bekreftelse_row];
@@ -573,43 +573,24 @@ mod tests {
 
     #[test]
     fn utleder_ledighet_fra_bekreftelser_med_reset() {
-        let arbeidssoeker_fra = Utc.with_ymd_and_hms(2024, 1, 10, 0, 0, 0).unwrap();
+        let arbeidssoeker_fra = utc_date(2024, 1, 10);
         let bekreftelse_rows = vec![
-            dummy_bekreftelse_row(
-                Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap(),
-                Utc.with_ymd_and_hms(2024, 1, 5, 0, 0, 0).unwrap(),
-                false,
-            ),
-            dummy_bekreftelse_row(
-                Utc.with_ymd_and_hms(2024, 1, 8, 0, 0, 0).unwrap(),
-                Utc.with_ymd_and_hms(2024, 1, 12, 0, 0, 0).unwrap(),
-                false,
-            ),
-            dummy_bekreftelse_row(
-                Utc.with_ymd_and_hms(2024, 1, 15, 0, 0, 0).unwrap(),
-                Utc.with_ymd_and_hms(2024, 1, 20, 0, 0, 0).unwrap(),
-                true,
-            ),
-            dummy_bekreftelse_row(
-                Utc.with_ymd_and_hms(2024, 1, 21, 0, 0, 0).unwrap(),
-                Utc.with_ymd_and_hms(2024, 1, 25, 0, 0, 0).unwrap(),
-                false,
-            ),
+            dummy_bekreftelse_row(utc_date(2024, 1, 1), utc_date(2024, 1, 5), false),
+            dummy_bekreftelse_row(utc_date(2024, 1, 8), utc_date(2024, 1, 12), false),
+            dummy_bekreftelse_row(utc_date(2024, 1, 15), utc_date(2024, 1, 20), true),
+            dummy_bekreftelse_row(utc_date(2024, 1, 21), utc_date(2024, 1, 25), false),
         ];
 
         let arbeidsledighet =
             utled_arbeidsledighet_fra_bekreftelse_rows(&bekreftelse_rows, &arbeidssoeker_fra);
 
-        assert_eq!(
-            arbeidsledighet,
-            Some(Utc.with_ymd_and_hms(2024, 1, 21, 0, 0, 0).unwrap())
-        );
+        assert_eq!(arbeidsledighet, Some(utc_date(2024, 1, 21)));
     }
 
     #[test]
     fn overforer_ikke_ledighet_naar_ingen_tidligere_perioder() {
         let periode_id = Uuid::new_v4();
-        let periode_startet = Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap();
+        let periode_startet = utc_date(2026, 2, 1);
         let kartlegging_rows = vec![];
 
         let arbeidsledighet = utled_arbeidsledig_fra_tidligere_kartlegging_rows(
@@ -626,11 +607,11 @@ mod tests {
     #[test]
     fn overforer_ikke_ledighet_naar_tidligere_periode_mangler_ledighet() {
         let periode_id = Uuid::new_v4();
-        let periode_startet = Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap();
+        let periode_startet = utc_date(2026, 2, 1);
         let kartlegging_rows = vec![dummy_kartlegging_row(
             Uuid::new_v4(),
-            Utc.with_ymd_and_hms(2025, 12, 1, 0, 0, 0).unwrap(),
-            Some(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()),
+            utc_date(2025, 12, 1),
+            Some(utc_date(2026, 1, 1)),
             None,
         )];
 
@@ -648,12 +629,12 @@ mod tests {
     #[test]
     fn overforer_ikke_ledighet_naar_tidligere_periode_fortsatt_aktiv() {
         let periode_id = Uuid::new_v4();
-        let periode_startet = Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap();
+        let periode_startet = utc_date(2026, 2, 1);
         let kartlegging_rows = vec![dummy_kartlegging_row(
             Uuid::new_v4(),
-            Utc.with_ymd_and_hms(2025, 12, 1, 0, 0, 0).unwrap(),
+            utc_date(2025, 12, 1),
             None,
-            Some(Utc.with_ymd_and_hms(2025, 12, 1, 0, 0, 0).unwrap()),
+            Some(utc_date(2025, 12, 1)),
         )];
 
         match utled_arbeidsledig_fra_tidligere_kartlegging_rows(
@@ -673,12 +654,12 @@ mod tests {
     #[test]
     fn overforer_ledighet_naar_gap_er_under_grense() {
         let periode_id = Uuid::new_v4();
-        let periode_startet = Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap();
-        let tidligere_arbeidsledig_fra = Some(Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap());
+        let periode_startet = utc_date(2026, 2, 1);
+        let tidligere_arbeidsledig_fra = Some(utc_date(2024, 1, 1));
         let kartlegging_rows = vec![dummy_kartlegging_row(
             Uuid::new_v4(),
-            Utc.with_ymd_and_hms(2025, 12, 1, 0, 0, 0).unwrap(),
-            Some(Utc.with_ymd_and_hms(2026, 1, 25, 0, 0, 0).unwrap()),
+            utc_date(2025, 12, 1),
+            Some(utc_date(2026, 1, 25)),
             tidligere_arbeidsledig_fra,
         )];
 
@@ -696,12 +677,12 @@ mod tests {
     #[test]
     fn overforer_ikke_ledighet_naar_gap_er_over_grense() {
         let periode_id = Uuid::new_v4();
-        let periode_startet = Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap();
-        let tidligere_arbeidsledig_fra = Some(Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap());
+        let periode_startet = utc_date(2026, 2, 1);
+        let tidligere_arbeidsledig_fra = Some(utc_date(2024, 1, 1));
         let kartlegging_rows = vec![dummy_kartlegging_row(
             Uuid::new_v4(),
-            Utc.with_ymd_and_hms(2025, 12, 1, 0, 0, 0).unwrap(),
-            Some(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()),
+            utc_date(2025, 12, 1),
+            Some(utc_date(2026, 1, 1)),
             tidligere_arbeidsledig_fra,
         )];
 
@@ -775,11 +756,18 @@ mod tests {
         }
     }
 
+    fn utc_date(year: i32, month: u8, day: u8) -> OffsetDateTime {
+        time::Date::from_calendar_date(year, time::Month::try_from(month).unwrap(), day)
+            .unwrap()
+            .midnight()
+            .assume_utc()
+    }
+
     fn dummy_kartlegging_row(
         periode_id: Uuid,
-        arbeidssoeker_fra: DateTime<Utc>,
-        arbeidssoeker_til: Option<DateTime<Utc>>,
-        arbeidsledig_fra: Option<DateTime<Utc>>,
+        arbeidssoeker_fra: OffsetDateTime,
+        arbeidssoeker_til: Option<OffsetDateTime>,
+        arbeidsledig_fra: Option<OffsetDateTime>,
     ) -> KartleggingRow {
         KartleggingRow::new(
             periode_id,
@@ -791,8 +779,8 @@ mod tests {
     }
 
     fn dummy_bekreftelse_row(
-        gjelder_fra: DateTime<Utc>,
-        gjelder_til: DateTime<Utc>,
+        gjelder_fra: OffsetDateTime,
+        gjelder_til: OffsetDateTime,
         har_jobbet: bool,
     ) -> BekreftelseRow {
         BekreftelseRow::new(
@@ -805,7 +793,7 @@ mod tests {
             Bekreftelsesloesning::Arbeidssoekerregisteret
                 .as_ref()
                 .to_string(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         )
     }
 }

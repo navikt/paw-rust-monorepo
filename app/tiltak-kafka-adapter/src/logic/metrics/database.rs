@@ -1,10 +1,10 @@
 use crate::model::dao::tiltak_synk::StatusStatistikkRow;
 use crate::model::dao::{arbeidssoeker, tiltak_deltakelse, tiltak_synk};
 use crate::model::status::SynkStatus;
-use chrono::{DateTime, Utc};
 use prometheus::{GaugeVec, register_gauge_vec};
 use sqlx::PgPool;
 use std::sync::LazyLock;
+use time::OffsetDateTime;
 
 const VEDVARENDE_FEIL_GRENSE: i32 = 5;
 
@@ -33,7 +33,7 @@ pub struct SynkStatistikk {
 }
 
 impl SynkStatistikk {
-    pub fn fra_rader(rader: &[StatusStatistikkRow], naa: DateTime<Utc>) -> Self {
+    pub fn fra_rader(rader: &[StatusStatistikkRow], naa: OffsetDateTime) -> Self {
         let antall_per_status = ALLE_STATUSER
             .iter()
             .map(|status| {
@@ -72,7 +72,7 @@ pub(crate) async fn register_database_metrics(pg_pool: &PgPool) -> anyhow::Resul
         .with_label_values(&["deltakelser_total"])
         .set(deltakelser as f64);
 
-    let statistikk = SynkStatistikk::fra_rader(&rader, Utc::now());
+    let statistikk = SynkStatistikk::fra_rader(&rader, OffsetDateTime::now_utc());
     for (status, antall) in &statistikk.antall_per_status {
         let label = format!("status_{}", status.as_ref().to_lowercase());
         DATABASE_GAUGE
@@ -91,12 +91,13 @@ pub(crate) async fn register_database_metrics(pg_pool: &PgPool) -> anyhow::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use time::Duration;
 
     fn rad(
         status: SynkStatus,
         antall: i64,
         vedvarende_feil: i64,
-        eldste: DateTime<Utc>,
+        eldste: OffsetDateTime,
     ) -> StatusStatistikkRow {
         StatusStatistikkRow {
             status,
@@ -108,7 +109,7 @@ mod tests {
 
     #[test]
     fn tom_tabell_gir_null_for_alle_statuser() {
-        let statistikk = SynkStatistikk::fra_rader(&[], Utc::now());
+        let statistikk = SynkStatistikk::fra_rader(&[], OffsetDateTime::now_utc());
 
         assert_eq!(statistikk.antall_per_status.len(), ALLE_STATUSER.len());
         assert!(
@@ -123,11 +124,11 @@ mod tests {
 
     #[test]
     fn summerer_vedvarende_feil_og_finner_eldste_synkronisering() {
-        let naa = Utc::now();
+        let naa = OffsetDateTime::now_utc();
         let rader = vec![
-            rad(SynkStatus::Ferdig, 4, 0, naa - chrono::Duration::hours(1)),
-            rad(SynkStatus::Feilet, 3, 2, naa - chrono::Duration::hours(3)),
-            rad(SynkStatus::Avbrutt, 1, 1, naa - chrono::Duration::hours(2)),
+            rad(SynkStatus::Ferdig, 4, 0, naa - Duration::hours(1)),
+            rad(SynkStatus::Feilet, 3, 2, naa - Duration::hours(3)),
+            rad(SynkStatus::Avbrutt, 1, 1, naa - Duration::hours(2)),
         ];
 
         let statistikk = SynkStatistikk::fra_rader(&rader, naa);

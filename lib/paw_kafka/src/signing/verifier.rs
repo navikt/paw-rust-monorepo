@@ -10,11 +10,11 @@ use base64::{
     Engine,
     engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
 };
-use chrono::{DateTime, Utc};
 use p256::ecdsa::{Signature, signature::Verifier};
 use paw_team_logs::{TeamLogger, TeamLogsError};
 use rdkafka::Message;
 use std::collections::HashMap;
+use time::OffsetDateTime;
 
 /// A signature verified with the public key identified by `key_id`.
 /// Whether this key was permitted at the record's offset is up to the caller.
@@ -62,7 +62,7 @@ impl RecordVerifier {
     /// A valid signature does not imply the key was allowed at this offset.
     pub fn validate<M: Message>(
         &self,
-        reference_time: DateTime<Utc>,
+        reference_time: OffsetDateTime,
         message: &M,
     ) -> Result<ValidSignature, VerificationError> {
         let signature = last_header(message.headers(), SIGNATURE_HEADER);
@@ -106,7 +106,7 @@ impl RecordVerifier {
     /// Warns only in Team Logs. A failed log send is reported separately and never filters the message.
     pub fn validate_and_warn<M: Message>(
         &self,
-        reference_time: DateTime<Utc>,
+        reference_time: OffsetDateTime,
         message: &M,
         logs: &impl TeamLogger,
     ) -> (
@@ -126,7 +126,7 @@ impl RecordVerifier {
 
 pub fn validate_revocation(
     key: &PublicKey,
-    reference_time: DateTime<Utc>,
+    reference_time: OffsetDateTime,
 ) -> Result<ValidSignature, KeyError> {
     match key {
         PublicKey::Active { id, encoded: _ } => Ok(ValidSignature { key_id: id }),

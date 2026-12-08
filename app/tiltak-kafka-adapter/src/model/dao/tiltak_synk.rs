@@ -1,6 +1,6 @@
 use crate::model::status::SynkStatus;
-use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, sqlx::FromRow)]
@@ -8,8 +8,8 @@ pub struct TiltakSynkRow {
     pub periode_id: Uuid,
     pub synk_id: Uuid,
     pub status: SynkStatus,
-    pub status_endret: DateTime<Utc>,
-    pub sist_kjoert: DateTime<Utc>,
+    pub status_endret: OffsetDateTime,
+    pub sist_kjoert: OffsetDateTime,
     pub antall_feil: i32,
 }
 
@@ -90,7 +90,7 @@ pub struct StatusStatistikkRow {
     pub status: SynkStatus,
     pub antall: i64,
     pub vedvarende_feil: i64,
-    pub eldste_sist_kjoert: DateTime<Utc>,
+    pub eldste_sist_kjoert: OffsetDateTime,
 }
 
 #[tracing::instrument(skip_all)]
@@ -167,8 +167,8 @@ pub async fn insert_manglende(
 pub enum Betingelse {
     AntallFeilMinst(i32),
     AntallFeilUnder(i32),
-    StatusEndretFoer(DateTime<Utc>),
-    SistKjoertFoer(DateTime<Utc>),
+    StatusEndretFoer(OffsetDateTime),
+    SistKjoertFoer(OffsetDateTime),
     SynkId(Uuid),
 }
 

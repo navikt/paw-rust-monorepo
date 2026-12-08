@@ -1,8 +1,8 @@
 //! HTML for toppfeltet og hver fane. Maud escaper tekst fra databasen
 //! (topic-navn, nøkkel-ID, meldingstype).
 
-use chrono::{DateTime, SecondsFormat, Utc};
 use maud::{Markup, html};
+use time::{OffsetDateTime, macros::format_description};
 
 use crate::features::innlesing::metadata::signature::SignatureStatus;
 use crate::features::regler::{
@@ -23,10 +23,14 @@ use super::sporringer::{
 
 const STREK: &str = "–";
 
-pub fn toppfelt(t: &Toppfelt, sist_oppdatert: DateTime<Utc>) -> Markup {
-    let datetime = sist_oppdatert.to_rfc3339_opts(SecondsFormat::Secs, true);
+pub fn toppfelt(t: &Toppfelt, sist_oppdatert: OffsetDateTime) -> Markup {
+    let datetime = sist_oppdatert
+        .format(format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second]Z"
+        ))
+        .unwrap();
     html! {
-        p.sist-oppdatert { "Sist oppdatert " time datetime=(datetime) { (sist_oppdatert.format("%H:%M:%S")) } }
+        p.sist-oppdatert { "Sist oppdatert " time datetime=(datetime) { (sist_oppdatert.format(format_description!("[hour]:[minute]:[second]")).unwrap()) } }
         p.utdatert-varsel role="status" { "Tallene kan være utdaterte." }
         ul.nokkeltall {
             li.aktiv { span.dempet { "Stream-tid" } span.verdi { (tidspunkt_tekst(t.stream_ms)) } }
@@ -590,7 +594,7 @@ mod tests {
                 advarsler: 2,
                 signaturfeil: 0,
             },
-            DateTime::from_timestamp(0, 0).unwrap(),
+            OffsetDateTime::from_unix_timestamp(0).unwrap(),
         )
         .into_string();
         let funn_html = funn(

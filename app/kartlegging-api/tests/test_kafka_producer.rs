@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use eksterne_hendelser::bekreftelse::vo::bekreftelsesloesning::Bekreftelsesloesning;
 use kartlegging_api::config::read_kafka_config;
 use nais_schema_registry::config::create_schema_registry_settings;
@@ -15,9 +14,11 @@ use test_data_generator::dab_oppfolgingsperiode::create_dummy_start_oppfolgingsp
 use test_data_generator::eksterne_hendelser::{
     create_dummy_avslutt_periode, create_dummy_bekreftelse, create_dummy_egenvurdering,
     create_dummy_opplysninger, create_dummy_profilering, create_dummy_start_paavegneav,
-    create_dummy_start_periode, create_dummy_stopp_paavegneav, datetime_rfc3339,
+    create_dummy_start_periode, create_dummy_stopp_paavegneav,
 };
 use test_data_generator::pdl_hendelser::{create_dummy_navn, create_dummy_personhendelse_navn};
+use time::OffsetDateTime;
+use types::time::parse_rfc3339;
 use uuid::Uuid;
 
 #[ignore]
@@ -70,14 +71,14 @@ struct TestData {
     fornavn: &'static str,
     etternavn: &'static str,
     periode_id: Uuid,
-    periode_startet: Option<DateTime<Utc>>,
-    periode_avsluttet: Option<DateTime<Utc>>,
+    periode_startet: Option<OffsetDateTime>,
+    periode_avsluttet: Option<OffsetDateTime>,
     opplysninger_id: Uuid,
     profilering_id: Uuid,
     egenvurdering_id: Uuid,
     bekreftelse_id: Uuid,
-    bekreftelse_gjelder_fra: Option<DateTime<Utc>>,
-    bekreftelse_gjelder_til: Option<DateTime<Utc>>,
+    bekreftelse_gjelder_fra: Option<OffsetDateTime>,
+    bekreftelse_gjelder_til: Option<OffsetDateTime>,
     oppfolgingsperiode_id: Uuid,
 }
 
@@ -91,14 +92,14 @@ impl TestData {
             fornavn: "Ola",
             etternavn: "Nordmann",
             periode_id: Uuid::from_str("07206f7d-0323-483f-961b-bd571ff384df").unwrap(),
-            periode_startet: Some(datetime_rfc3339("2026-02-01T12:00:00Z")),
-            periode_avsluttet: Some(datetime_rfc3339("2026-01-31T12:00:00Z")),
+            periode_startet: Some(parse_rfc3339("2026-02-01T12:00:00Z").unwrap()),
+            periode_avsluttet: Some(parse_rfc3339("2026-01-31T12:00:00Z").unwrap()),
             opplysninger_id: Uuid::from_str("e1c3d0e2-4b7b-4f1a-ae3b-2f5c6d7e8f9a").unwrap(),
             profilering_id: Uuid::from_str("da5f8f47-0a48-4553-98b6-aa4afa9cb059").unwrap(),
             egenvurdering_id: Uuid::from_str("c3d0e2e1-4b7b-4f1a-ae3b-2f5c6d7e8f9a").unwrap(),
             bekreftelse_id: Uuid::from_str("8b9311e6-ab49-41fa-adb9-e5a743370cdc").unwrap(),
-            bekreftelse_gjelder_fra: Some(datetime_rfc3339("2025-12-16T12:00:00Z")),
-            bekreftelse_gjelder_til: Some(datetime_rfc3339("2025-12-31T12:00:00Z")),
+            bekreftelse_gjelder_fra: Some(parse_rfc3339("2025-12-16T12:00:00Z").unwrap()),
+            bekreftelse_gjelder_til: Some(parse_rfc3339("2025-12-31T12:00:00Z").unwrap()),
             oppfolgingsperiode_id: Uuid::from_str("6c34d105-b9cd-471f-b2b4-2812466f1c66").unwrap(),
         }]
     }
@@ -127,7 +128,11 @@ impl TestKafkaProducer {
         for d in data {
             let message =
                 create_dummy_start_periode(d.identitetsnummer, d.periode_id, d.periode_startet);
-            println!("Sender melding ({}): {:?}", Utc::now(), message);
+            println!(
+                "Sender melding ({}): {:?}",
+                OffsetDateTime::now_utc(),
+                message
+            );
             self.send_paw_avro_messages(
                 "paw.arbeidssokerperioder-v1",
                 Some(&d.key.to_be_bytes().to_vec()),
@@ -149,7 +154,11 @@ impl TestKafkaProducer {
                     d.periode_startet,
                     d.periode_avsluttet,
                 );
-                println!("Sender melding ({}): {:?}", Utc::now(), message);
+                println!(
+                    "Sender melding ({}): {:?}",
+                    OffsetDateTime::now_utc(),
+                    message
+                );
                 self.send_paw_avro_messages(
                     "paw.arbeidssokerperioder-v1",
                     Some(&d.key.to_be_bytes().to_vec()),
@@ -167,7 +176,11 @@ impl TestKafkaProducer {
         for d in data {
             let message =
                 create_dummy_opplysninger(d.identitetsnummer, d.periode_id, d.opplysninger_id);
-            println!("Sender melding ({}): {:?}", Utc::now(), message);
+            println!(
+                "Sender melding ({}): {:?}",
+                OffsetDateTime::now_utc(),
+                message
+            );
             self.send_paw_avro_messages(
                 "paw.opplysninger-om-arbeidssoeker-v1",
                 Some(&d.key.to_be_bytes().to_vec()),
@@ -188,7 +201,11 @@ impl TestKafkaProducer {
                 d.opplysninger_id,
                 d.profilering_id,
             );
-            println!("Sender melding ({}): {:?}", Utc::now(), message);
+            println!(
+                "Sender melding ({}): {:?}",
+                OffsetDateTime::now_utc(),
+                message
+            );
             self.send_paw_avro_messages(
                 "paw.arbeidssoker-profilering-v1",
                 Some(&d.key.to_be_bytes().to_vec()),
@@ -211,7 +228,7 @@ impl TestKafkaProducer {
             );
             println!(
                 "Sender melding timestamp: {} key: {}, value: {:?}",
-                Utc::now(),
+                OffsetDateTime::now_utc(),
                 d.key,
                 message
             );
@@ -240,7 +257,7 @@ impl TestKafkaProducer {
             );
             println!(
                 "Sender melding timestamp: {} key: {}, value: {:?}",
-                Utc::now(),
+                OffsetDateTime::now_utc(),
                 d.key,
                 message
             );
@@ -264,7 +281,7 @@ impl TestKafkaProducer {
             );
             println!(
                 "Sender melding timestamp: {} key: {}, value: {:?}",
-                Utc::now(),
+                OffsetDateTime::now_utc(),
                 d.key,
                 message
             );
@@ -288,7 +305,7 @@ impl TestKafkaProducer {
             );
             println!(
                 "Sender melding timestamp: {} key: {}, value: {:?}",
-                Utc::now(),
+                OffsetDateTime::now_utc(),
                 d.key,
                 message
             );
@@ -314,7 +331,7 @@ impl TestKafkaProducer {
             );
             println!(
                 "Sender melding timestamp: {} key: {}, value: {:?}",
-                Utc::now(),
+                OffsetDateTime::now_utc(),
                 d.key,
                 message
             );
@@ -340,7 +357,7 @@ impl TestKafkaProducer {
             );
             println!(
                 "Sender melding timestamp: {} key: {}, value: {:?}",
-                Utc::now(),
+                OffsetDateTime::now_utc(),
                 d.aktor_id,
                 message
             );

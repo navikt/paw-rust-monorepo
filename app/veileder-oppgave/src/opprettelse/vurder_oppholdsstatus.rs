@@ -6,10 +6,10 @@ use crate::domain::oppgave::Oppgave;
 use crate::domain::oppgave_status::OppgaveStatus;
 use crate::metrics;
 use OppgaveStatus::{Ferdigbehandlet, Ubehandlet};
-use chrono::Utc;
 use interne_hendelser::Hendelse;
 use interne_hendelser::Startet;
 use sqlx::{Postgres, Transaction};
+use time::OffsetDateTime;
 use types::arbeidssoeker_id::ArbeidssoekerId;
 use types::identitetsnummer::Identitetsnummer;
 
@@ -32,7 +32,7 @@ pub async fn opprett_vurder_oppholdsstatus_oppgave(
         let hendelse_logg = HendelseLoggEntry::new(
             HendelseLoggStatus::OppgaveFinnesAllerede,
             "Arbeidssøkeren har allerede en aktiv vurder oppholdsstatus oppgave".to_string(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         oppdater_hendelse_logg(oppgave.id(), hendelse_logg, tx).await?;
         return Ok(());

@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "utfoert_av_type", rename_all = "snake_case")]
@@ -62,11 +62,11 @@ impl Utfoert {
     }
 
     pub fn fra_ekstern(
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
         utfoert_av: &eksterne_hendelser::vo::bruker::Bruker,
     ) -> Self {
         Self {
-            tidspunkt_ms: tidspunkt.timestamp_millis(),
+            tidspunkt_ms: millis_fra_tidspunkt(tidspunkt),
             av_type: (&utfoert_av.bruker_type).into(),
             av_id: utfoert_av.id.clone(),
         }
@@ -75,7 +75,13 @@ impl Utfoert {
 
 // Hendelseloggen kan ha tidspunkt som sekunder i f64. Uten avrunding til
 // mikrosekunder først blir .123 til 122 ms.
-fn millis_fra_flyttall_sekunder(tidspunkt: DateTime<Utc>) -> i64 {
-    let mikros = (i64::from(tidspunkt.timestamp_subsec_nanos()) + 500) / 1_000;
-    tidspunkt.timestamp() * 1_000 + mikros / 1_000
+fn millis_fra_flyttall_sekunder(tidspunkt: OffsetDateTime) -> i64 {
+    let mikros = (tidspunkt.unix_timestamp_nanos() + 500).div_euclid(1_000);
+    i64::try_from(mikros.div_euclid(1_000))
+        .expect("OffsetDateTime millisecond timestamp fits in i64")
+}
+
+fn millis_fra_tidspunkt(tidspunkt: OffsetDateTime) -> i64 {
+    i64::try_from(tidspunkt.unix_timestamp_nanos().div_euclid(1_000_000))
+        .expect("OffsetDateTime millisecond timestamp fits in i64")
 }

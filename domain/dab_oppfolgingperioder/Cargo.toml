@@ -5,9 +5,10 @@ edition.workspace = true
 
 [dependencies]
 uuid = { workspace = true }
+types = { path = "../types" }
 serde = { workspace = true }
 strum = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

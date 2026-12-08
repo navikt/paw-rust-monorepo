@@ -1,7 +1,7 @@
 use avro_types::date::EpochDate;
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use time::Date;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +20,7 @@ pub struct Navn {
     pub etternavn: String,
     pub forkortet_navn: Option<String>,
     pub originalt_navn: Option<OriginaltNavn>,
+    #[serde(default)]
     #[serde_as(as = "Option<EpochDate>")]
-    pub gyldig_fra_og_med: Option<NaiveDate>,
+    pub gyldig_fra_og_med: Option<Date>,
 }

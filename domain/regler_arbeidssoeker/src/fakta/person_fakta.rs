@@ -66,7 +66,6 @@ impl UtledeFakta<Person, Opplysning> for UtledePersonFakta {
 mod tests {
     use crate::fakta::UtledeFakta;
     use crate::fakta::person_fakta::UtledePersonFakta;
-    use chrono::NaiveDate;
     use interne_hendelser::vo::Opplysning::{
         BosattEtterFregLoven, ErEuEoesStatsborger, ErNorskStatsborger, ErOver18Aar,
         HarGyldigOppholdstillatelse, HarNorskAdresse, HarRegistrertAdresseIEuEoes,
@@ -77,9 +76,10 @@ mod tests {
         Bostedsadresse, Foedselsdato, Folkeregisterpersonstatus, Opphold, Person, Statsborgerskap,
         Vegadresse,
     };
+    use time::{Date, Month};
 
     fn person(
-        foedselsdato: Option<NaiveDate>,
+        foedselsdato: Option<Date>,
         kommunenummer: Vec<&str>,
         statsborgerskap: Vec<&str>,
         freg_status: Vec<&str>,
@@ -87,7 +87,7 @@ mod tests {
     ) -> Person {
         Person {
             foedselsdato: vec![Foedselsdato {
-                foedselsdato: foedselsdato.map(|d| d.format("%Y-%m-%d").to_string()),
+                foedselsdato: foedselsdato.map(|date| date.to_string()),
                 foedselsaar: None,
             }],
             bostedsadresse: kommunenummer
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn en_normal_person_gir_rette_fakta() {
         let person = person(
-            NaiveDate::from_ymd_opt(1970, 1, 1),
+            Date::from_calendar_date(1970, Month::January, 1).ok(),
             vec!["5501"],
             vec!["NOR"],
             vec!["bosattEtterFolkeregisterloven"],

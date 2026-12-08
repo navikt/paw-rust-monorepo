@@ -3,12 +3,15 @@ use std::vec;
 use crate::fakta::UtledeFakta;
 use crate::modell::feil::FaktaFeil;
 use crate::utils::finn_alder;
-use chrono::NaiveDate;
 use interne_hendelser::vo::Opplysning;
 use interne_hendelser::vo::Opplysning::{
     ErOver18Aar, ErUnder18Aar, UkjentFoedselsaar, UkjentFoedselsdato,
 };
 use pdl_graphql::pdl::Person;
+use time::{Date, Month};
+
+const DATE_FORMAT: &[time::format_description::FormatItem<'static>] =
+    time::macros::format_description!("[year]-[month]-[day]");
 
 #[derive(Debug, Default)]
 pub struct UtledeAlderFakta;
@@ -25,8 +28,8 @@ impl UtledeFakta<Person, Opplysning> for UtledeAlderFakta {
                 );
                 match info {
                     (Some(dato), _) => {
-                        let naive_date = NaiveDate::parse_from_str(&dato, "%Y-%m-%d")?;
-                        let alder = finn_alder(naive_date);
+                        let foedselsdato = Date::parse(&dato, DATE_FORMAT)?;
+                        let alder = finn_alder(foedselsdato);
                         if alder > 18 {
                             Ok(vec![ErOver18Aar])
                         } else {
@@ -35,7 +38,8 @@ impl UtledeFakta<Person, Opplysning> for UtledeAlderFakta {
                     }
                     (None, Some(aar)) => {
                         let aar = i32::try_from(aar)?;
-                        let foedt_dato = NaiveDate::from_ymd_opt(aar, 12, 31).unwrap();
+                        let foedt_dato =
+                            Date::from_calendar_date(aar, Month::December, 31).unwrap();
                         let alder = finn_alder(foedt_dato);
                         println!("Alder: {}", alder);
                         if alder > 18 {
@@ -72,11 +76,11 @@ impl UtledeFakta<Person, Opplysning> for UtledeAlderFakta {
 mod tests {
     use crate::fakta::UtledeFakta;
     use crate::fakta::alder_fakta::UtledeAlderFakta;
-    use chrono::{Datelike, Local, Months};
     use interne_hendelser::vo::Opplysning::{
         ErOver18Aar, ErUnder18Aar, UkjentFoedselsaar, UkjentFoedselsdato,
     };
     use pdl_graphql::pdl::{Foedselsdato, Person};
+    use time::{Date, Duration, OffsetDateTime};
 
     fn create_person(foedselsdato: Vec<Foedselsdato>) -> Person {
         Person {
@@ -85,8 +89,8 @@ mod tests {
         }
     }
 
-    fn date_to_string(date: chrono::DateTime<Local>) -> String {
-        date.format("%Y-%m-%d").to_string()
+    fn date_to_string(date: Date) -> String {
+        date.to_string()
     }
 
     #[test]
@@ -99,9 +103,9 @@ mod tests {
 
     #[test]
     fn en_alder_under_18_og_to_over_skal_gi_under_18() {
-        let dato_under_1 = Local::now() - Months::new(12 * 17);
-        let dato_under_2 = Local::now() - Months::new(12 * 16);
-        let dato_over_1 = Local::now() - Months::new(12 * 18);
+        let dato_under_1 = OffsetDateTime::now_utc().date() - Duration::days(17 * 365);
+        let dato_under_2 = OffsetDateTime::now_utc().date() - Duration::days(16 * 365);
+        let dato_over_1 = OffsetDateTime::now_utc().date() - Duration::days(18 * 365);
         let foedselsdato = vec![
             Foedselsdato {
                 foedselsdato: Some(date_to_string(dato_under_1)),
@@ -128,8 +132,8 @@ mod tests {
 
     #[test]
     fn en_alder_over_18_en_under_og_en_med_none_skal_gi_alder_mangler() {
-        let dato_under = Local::now() - Months::new(12 * 16);
-        let dato_over = Local::now() - Months::new(12 * 18);
+        let dato_under = OffsetDateTime::now_utc().date() - Duration::days(16 * 365);
+        let dato_over = OffsetDateTime::now_utc().date() - Duration::days(18 * 365);
         let foedselsdato = vec![
             Foedselsdato {
                 foedselsdato: None,
@@ -156,9 +160,9 @@ mod tests {
 
     #[test]
     fn foedselsdato_under_18_aar_gir_under_18_aar_fakta() {
-        let dato = Local::now() - Months::new(12 * 17);
+        let dato = OffsetDateTime::now_utc().date() - Duration::days(17 * 365);
         let foedselsdato = vec![Foedselsdato {
-            foedselsdato: Some(dato.date_naive().format("%Y-%m-%d").to_string()),
+            foedselsdato: Some(date_to_string(dato)),
             foedselsaar: None,
         }];
         let person = create_person(foedselsdato);
@@ -169,9 +173,9 @@ mod tests {
 
     #[test]
     fn foedselsdato_over_18_aar_gir_over_18_aar_fakta() {
-        let dato = Local::now() - Months::new(12 * 20);
+        let dato = OffsetDateTime::now_utc().date() - Duration::days(20 * 365);
         let foedselsdato = vec![Foedselsdato {
-            foedselsdato: Some(dato.date_naive().format("%Y-%m-%d").to_string()),
+            foedselsdato: Some(date_to_string(dato)),
             foedselsaar: None,
         }];
         let person = create_person(foedselsdato);
@@ -182,7 +186,7 @@ mod tests {
 
     #[test]
     fn foedselsaar_under_18_aar_gir_under_18_aar_fakta() {
-        let dato = Local::now() - Months::new(12 * 17);
+        let dato = OffsetDateTime::now_utc().date() - Duration::days(17 * 365);
         let foedselsdato = vec![Foedselsdato {
             foedselsdato: None,
             foedselsaar: Some(dato.year().into()),
@@ -195,7 +199,7 @@ mod tests {
 
     #[test]
     fn foedselsaar_over_18_aar_gir_over_18_aar_fakta() {
-        let dato = Local::now() - Months::new(12 * 20);
+        let dato = OffsetDateTime::now_utc().date() - Duration::days(20 * 365);
         let foedselsdato = vec![Foedselsdato {
             foedselsdato: None,
             foedselsaar: Some(dato.year().into()),

@@ -1,7 +1,7 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
-use chrono::{DateTime, Utc};
 use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
 use p256::pkcs8::DecodePublicKey;
+use time::OffsetDateTime;
 
 // Keep retired keys for historical verification. The caller decides when each
 // key was valid, using topic/partition/offset rather than record timestamp.
@@ -18,8 +18,8 @@ pub enum PublicKey {
     Revoked {
         id: &'static str,
         encoded: VerifyingKey,
-        revoked_after: DateTime<Utc>,
-        recorded_at: DateTime<Utc>,
+        revoked_after: OffsetDateTime,
+        recorded_at: OffsetDateTime,
     },
 }
 
@@ -57,11 +57,9 @@ impl PublicKey {
         recorded_at: &str,
     ) -> Result<Self, KeyError> {
         let parse = |timestamp: &str| {
-            DateTime::parse_from_rfc3339(timestamp)
-                .map(|date| date.with_timezone(&Utc))
-                .map_err(|_| KeyError::InvalidRevocationDateTime {
-                    provided_time_as_string: timestamp.to_string(),
-                })
+            types::time::parse_rfc3339(timestamp).map_err(|_| KeyError::InvalidRevocationDateTime {
+                provided_time_as_string: timestamp.to_string(),
+            })
         };
         let encoded = decode_public_key(encoded)?;
 
@@ -160,8 +158,14 @@ mod tests {
         else {
             panic!("expected revoked key");
         };
-        assert_eq!(revoked_after.to_rfc3339(), "2026-10-01T12:30:00+00:00");
-        assert_eq!(recorded_at.to_rfc3339(), "2026-10-02T12:30:00+00:00");
+        assert_eq!(
+            types::time::format_rfc3339_offset(revoked_after),
+            "2026-10-01T12:30:00+00:00"
+        );
+        assert_eq!(
+            types::time::format_rfc3339_offset(recorded_at),
+            "2026-10-02T12:30:00+00:00"
+        );
 
         let invalid_date_time = "invalid".to_string();
         let encoded = include_str!("../../public-keys/prod-paw-api-inngang-ecdsa-v1.pub.b64");

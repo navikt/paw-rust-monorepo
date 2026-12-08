@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use sqlx::{FromRow, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, FromRow)]
@@ -9,7 +9,7 @@ pub(crate) struct EgenvurderingRow {
     pub profilering_id: Uuid,
     pub profilert_til: String,
     pub egenvurdert_til: String,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
 }
 
 impl EgenvurderingRow {
@@ -19,7 +19,7 @@ impl EgenvurderingRow {
         profilering_id: Uuid,
         profilert_til: String,
         egenvurdert_til: String,
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
     ) -> Self {
         Self {
             id,
@@ -102,7 +102,7 @@ pub async fn insert<'a>(
     .bind(&row.profilert_til)
     .bind(&row.egenvurdert_til)
     .bind(&row.tidspunkt)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -132,7 +132,7 @@ pub async fn update<'a>(
     .bind(&row.profilert_til)
     .bind(&row.egenvurdert_til)
     .bind(&row.tidspunkt)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())

@@ -2,11 +2,11 @@ use crate::support::test_data::{
     TestData, finn_tiltak_synk_batch, finn_tiltak_synk_by_periode_id, for_timer_siden, init_pool,
     oppdater_resultat, oppdater_status, opprett_arbeidssoeker, opprett_komplett,
 };
-use chrono::{DateTime, Duration, Utc};
 use std::collections::HashSet;
 use tiltak_kafka_adapter::model::dao::tiltak_synk;
 use tiltak_kafka_adapter::model::dao::tiltak_synk::{Betingelse, select_batch};
 use tiltak_kafka_adapter::model::status::SynkStatus;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -41,7 +41,7 @@ async fn insert_manglende_oppretter_bare_manglende_og_er_idempotent() {
         assert_eq!(row.status, SynkStatus::Venter);
         assert_eq!(row.synk_id, synk_id);
         assert_eq!(row.antall_feil, 0);
-        assert_eq!(row.sist_kjoert, DateTime::<Utc>::UNIX_EPOCH);
+        assert_eq!(row.sist_kjoert, OffsetDateTime::UNIX_EPOCH);
     }
     let row = finn_tiltak_synk_by_periode_id(&pool, &eksisterende.periode_id).await;
     assert_eq!(row.status, SynkStatus::Ferdig);

@@ -1,6 +1,6 @@
-use chrono::{DateTime, TimeDelta, Utc};
 use interne_hendelser::vo::Bruker;
 use serde::{Deserialize, Serialize};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::{duration, instant};
@@ -13,10 +13,10 @@ pub struct LeveringsfristUtloept {
     /// Unik id for personen, generert av kafka-key-generator.
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub bekreftelse_id: Uuid,
     #[serde(with = "instant")]
-    pub leveringsfrist: DateTime<Utc>,
+    pub leveringsfrist: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,7 +26,7 @@ pub struct EksternGracePeriodeUtloept {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub paa_vegne_av_namespace: String,
     pub paa_vegne_av_id: String,
 }
@@ -38,7 +38,7 @@ pub struct RegisterGracePeriodeUtloept {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub bekreftelse_id: Uuid,
     #[serde(default)]
     pub kilde: String,
@@ -51,12 +51,12 @@ pub struct BekreftelseTilgjengelig {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub bekreftelse_id: Uuid,
     #[serde(with = "instant")]
-    pub gjelder_fra: DateTime<Utc>,
+    pub gjelder_fra: OffsetDateTime,
     #[serde(with = "instant")]
-    pub gjelder_til: DateTime<Utc>,
+    pub gjelder_til: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,7 +66,7 @@ pub struct BekreftelseMeldingMottatt {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub bekreftelse_id: Uuid,
 }
 
@@ -77,7 +77,7 @@ pub struct PeriodeAvsluttet {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,10 +87,10 @@ pub struct RegisterGracePeriodeGjenstaaendeTid {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub bekreftelse_id: Uuid,
     #[serde(with = "duration")]
-    pub gjenstaande_tid: TimeDelta,
+    pub gjenstaande_tid: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,7 +100,7 @@ pub struct BaOmAaAvsluttePeriode {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub utfoert_av: Bruker,
     #[serde(default)]
     pub kilde: String,
@@ -113,7 +113,7 @@ pub struct BekreftelsePaaVegneAvStartet {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +123,7 @@ pub struct RegisterGracePeriodeUtloeptEtterEksternInnsamling {
     pub periode_id: Uuid,
     pub arbeidssoeker_id: i64,
     #[serde(with = "instant")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     #[serde(default)]
     pub kilde: String,
 }

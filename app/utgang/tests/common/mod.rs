@@ -2,12 +2,12 @@ use std::num::NonZeroU16;
 use std::sync::Arc;
 
 use anyhow::Result;
-use chrono::Duration;
 use mockito::{Server, ServerGuard};
 use paw_test::stub_token_client::StubTokenClient;
 use postgres_testcontainer::postgres::setup_postgres_container;
 use serde_json::json;
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime, PrimitiveDateTime};
 use utgang::kafka::periode_deserializer::{Bruker, BrukerType, Metadata, Periode};
 use utgang::pdl::pdl_query::PDLClient;
 use utgang::pdl_oppdatering::PdlDataOppdatering;
@@ -16,7 +16,7 @@ use uuid::Uuid;
 #[derive(sqlx::FromRow)]
 pub struct TestPeriodeRow {
     pub arbeidssoeker_id: Option<i64>,
-    pub sist_oppdatert: chrono::NaiveDateTime,
+    pub sist_oppdatert: PrimitiveDateTime,
     pub trenger_kontroll: bool,
     pub stoppet: Option<serde_json::Value>,
     pub tilstand: Option<serde_json::Value>,
@@ -46,7 +46,7 @@ pub async fn les_rad(pool: &PgPool, id: Uuid) -> Option<TestPeriodeRow> {
     .unwrap()
 }
 
-fn test_metadata(tidspunkt: chrono::DateTime<chrono::Utc>) -> Metadata {
+fn test_metadata(tidspunkt: OffsetDateTime) -> Metadata {
     Metadata {
         tidspunkt,
         utfoert_av: Bruker {
@@ -61,22 +61,22 @@ fn test_metadata(tidspunkt: chrono::DateTime<chrono::Utc>) -> Metadata {
 }
 
 pub fn aktiv_periode(id: Uuid) -> Periode {
-    use paw_test::hendelse_builder::rfc3339;
+    use time::macros::datetime;
     Periode {
         id,
         identitetsnummer: "12345678901".to_string(),
-        startet: test_metadata(rfc3339("2024-01-01T00:00:00Z")),
+        startet: test_metadata(datetime!(2024-01-01 0:00 UTC)),
         avsluttet: None,
     }
 }
 
 pub fn avsluttet_periode(id: Uuid) -> Periode {
-    use paw_test::hendelse_builder::rfc3339;
+    use time::macros::datetime;
     Periode {
         id,
         identitetsnummer: "12345678901".to_string(),
-        startet: test_metadata(rfc3339("2024-01-01T00:00:00Z")),
-        avsluttet: Some(test_metadata(rfc3339("2024-06-01T00:00:00Z"))),
+        startet: test_metadata(datetime!(2024-01-01 0:00 UTC)),
+        avsluttet: Some(test_metadata(datetime!(2024-06-01 0:00 UTC))),
     }
 }
 
@@ -147,7 +147,7 @@ impl PdlTestContext {
             .await
     }
 
-    pub async fn les_rad(&self, id: Uuid) -> Option<(chrono::NaiveDateTime, bool)> {
+    pub async fn les_rad(&self, id: Uuid) -> Option<(PrimitiveDateTime, bool)> {
         sqlx::query_as("SELECT sist_oppdatert, trenger_kontroll FROM perioder WHERE id = $1")
             .bind(id)
             .fetch_optional(&self.pool)

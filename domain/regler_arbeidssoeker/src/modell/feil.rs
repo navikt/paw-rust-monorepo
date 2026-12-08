@@ -7,7 +7,7 @@ pub enum FaktaFeil {
     #[error("Personen har flere oppholdstillatelser enn forventet: {0}")]
     FlereOppholdstillatelser(usize),
     #[error("Ugyldig datoformat: {0}")]
-    UgyldigDato(#[from] chrono::ParseError),
+    UgyldigDato(#[from] time::error::Parse),
     #[error("Ugyldig fødselsår: {0}")]
     UgyldigFoedselsaar(#[from] std::num::TryFromIntError),
 }

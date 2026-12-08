@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use sqlx::FromRow;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, FromRow)]
@@ -12,5 +12,5 @@ pub struct OppgaveRow {
     pub arbeidssoeker_id: i64,
     pub identitetsnummer: String,
     pub ekstern_oppgave_id: Option<i64>,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
 }

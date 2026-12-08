@@ -20,7 +20,7 @@ paw_oauth2_resource_server = { path = "../../lib/paw_oauth2_resource_server" }
 texas_client = { path = "../../lib/texas_client" }
 poao_tilgang_client = { path = "../../lib/poao_tilgang_client" }
 
-chrono = { workspace = true }
+time = { workspace = true }
 uuid = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }

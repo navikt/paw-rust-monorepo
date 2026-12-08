@@ -10,7 +10,6 @@ use crate::support::test_data::{
     init_pool, opprett_komplett, sett_ferdige_til_venter,
 };
 use crate::support::timestamp;
-use chrono::{DateTime, Utc};
 use serde_env_field::EnvField;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use tiltak_kafka_adapter::logic::batch::process::{BatchOutcome, BatchResult};
 use tiltak_kafka_adapter::logic::batch::tiltak_synk::TiltakSynkJobb;
 use tiltak_kafka_adapter::logic::service::tiltak_synk::TiltakSynkService;
 use tiltak_kafka_adapter::model::status::SynkStatus;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -184,7 +184,7 @@ const ARBEIDSSOEKER_ID: i64 = 12345;
 async fn kjoer(
     pool: &PgPool,
     test_data: &TestData,
-    deltakelser: &[(Uuid, DateTime<Utc>)],
+    deltakelser: &[(Uuid, OffsetDateTime)],
     sender: Arc<TestProducer>,
 ) -> BatchResult {
     let mocks = create_mocks_med_historikk(test_data, deltakelser).await;

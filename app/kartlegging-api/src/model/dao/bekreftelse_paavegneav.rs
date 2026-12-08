@@ -1,5 +1,5 @@
-use chrono::Utc;
 use sqlx::{FromRow, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, FromRow)]
@@ -55,7 +55,7 @@ pub async fn insert<'a>(
     )
     .bind(&row.periode_id)
     .bind(&row.bekreftelsesloesninger)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -77,7 +77,7 @@ pub async fn update<'a>(
     )
     .bind(&row.periode_id)
     .bind(&row.bekreftelsesloesninger)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())

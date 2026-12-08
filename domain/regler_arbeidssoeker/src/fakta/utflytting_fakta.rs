@@ -1,12 +1,18 @@
 use crate::fakta::UtledeFakta;
 use crate::modell::feil::FaktaFeil;
-use chrono::NaiveDate;
 use interne_hendelser::vo::Opplysning;
 use interne_hendelser::vo::Opplysning::{
     IkkeMuligAaIdentifisereSisteFlytting, IngenFlytteInformasjon, SisteFlyttingVarInnTilNorge,
     SisteFlyttingVarUtAvNorge,
 };
 use pdl_graphql::pdl::{InnflyttingTilNorge, Person, UtflyttingFraNorge};
+use time::{Date, PrimitiveDateTime};
+
+const DATE_FORMAT: &[time::format_description::FormatItem<'static>] =
+    time::macros::format_description!("[year]-[month]-[day]");
+const PRIMITIVE_FORMAT: &[time::format_description::FormatItem<'static>] = time::macros::format_description!(
+    "[year]-[month]-[day]T[hour]:[minute]:[second][optional [.[subsecond]]]"
+);
 
 #[derive(Debug, Default)]
 pub struct UtledeUtflyttingFakta;
@@ -34,7 +40,7 @@ impl UtledeFakta<Person, Opplysning> for UtledeUtflyttingFakta {
             let mut unike_datoer = flyttinger
                 .iter()
                 .filter_map(|f| f.dato)
-                .collect::<Vec<NaiveDate>>();
+                .collect::<Vec<Date>>();
             unike_datoer.dedup(); // Fjern duplikate datoer
             if unike_datoer.len() < 2 {
                 Ok(vec![IkkeMuligAaIdentifisereSisteFlytting])
@@ -59,7 +65,7 @@ impl UtledeFakta<Person, Opplysning> for UtledeUtflyttingFakta {
 #[derive(Debug, Clone)]
 struct Flytting {
     pub innflytting: bool,
-    pub dato: Option<NaiveDate>,
+    pub dato: Option<Date>,
 }
 
 impl Flytting {
@@ -77,7 +83,7 @@ impl Flytting {
     fn fra_utflytting(utflytting: UtflyttingFraNorge) -> Flytting {
         let dato = utflytting
             .utflyttingsdato
-            .and_then(|t| NaiveDate::parse_from_str(&t, "%Y-%m-%d").ok());
+            .and_then(|t| Date::parse(&t, DATE_FORMAT).ok());
         Self {
             innflytting: false,
             dato,
@@ -85,19 +91,14 @@ impl Flytting {
     }
 }
 
-fn parse_pdl_datetime(s: &str) -> Option<NaiveDate> {
-    chrono::DateTime::parse_from_rfc3339(s)
-        .map(|dt| dt.date_naive())
+fn parse_pdl_datetime(s: &str) -> Option<Date> {
+    types::time::parse_rfc3339(s)
+        .map(|datetime| datetime.date())
         .ok()
         .or_else(|| {
-            chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S")
-                .map(|dt| dt.date())
+            PrimitiveDateTime::parse(s, PRIMITIVE_FORMAT)
                 .ok()
-        })
-        .or_else(|| {
-            chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f")
-                .map(|dt| dt.date())
-                .ok()
+                .map(|datetime| datetime.assume_utc().date())
         })
 }
 
@@ -105,7 +106,6 @@ fn parse_pdl_datetime(s: &str) -> Option<NaiveDate> {
 mod tests {
     use crate::fakta::UtledeFakta;
     use crate::fakta::utflytting_fakta::UtledeUtflyttingFakta;
-    use chrono::{Local, NaiveDate};
     use interne_hendelser::vo::Opplysning::{
         IkkeMuligAaIdentifisereSisteFlytting, IngenFlytteInformasjon, SisteFlyttingVarInnTilNorge,
         SisteFlyttingVarUtAvNorge,
@@ -113,30 +113,22 @@ mod tests {
     use pdl_graphql::pdl::{
         InnflyttingTilNorge, InnflyttingTilNorgeFolkeregistermetadata, Person, UtflyttingFraNorge,
     };
+    use time::{Date, Month, OffsetDateTime};
 
-    fn create_person(
-        innflyttet: &Vec<Option<NaiveDate>>,
-        utflyttet: &Vec<Option<NaiveDate>>,
-    ) -> Person {
+    fn create_person(innflyttet: &Vec<Option<Date>>, utflyttet: &Vec<Option<Date>>) -> Person {
         let innflytting_til_norge = innflyttet
             .iter()
-            .map(|t| {
-                let tidspunkt = t
-                    .and_then(|t| t.and_hms_opt(0, 0, 0))
-                    .and_then(|t| Some(t.and_local_timezone(Local).unwrap()));
-                InnflyttingTilNorge {
-                    folkeregistermetadata: Some(InnflyttingTilNorgeFolkeregistermetadata {
-                        gyldighetstidspunkt: None,
-                        ajourholdstidspunkt: tidspunkt
-                            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
-                    }),
-                }
+            .map(|t| InnflyttingTilNorge {
+                folkeregistermetadata: Some(InnflyttingTilNorgeFolkeregistermetadata {
+                    gyldighetstidspunkt: None,
+                    ajourholdstidspunkt: t.map(|date| format!("{date}T00:00:00")),
+                }),
             })
             .collect::<Vec<InnflyttingTilNorge>>();
         let utflytting_fra_norge = utflyttet
             .iter()
             .map(|&dato| UtflyttingFraNorge {
-                utflyttingsdato: dato.map(|d| d.format("%Y-%m-%d").to_string()),
+                utflyttingsdato: dato.map(|date| date.to_string()),
                 folkeregistermetadata: None,
             })
             .collect::<Vec<UtflyttingFraNorge>>();
@@ -148,9 +140,27 @@ mod tests {
     }
 
     #[test]
+    fn pdl_tidspunkt_med_tidssone_finner_dato_i_utc() {
+        assert_eq!(
+            super::parse_pdl_datetime("2024-01-01T23:30:00-02:00"),
+            Date::from_calendar_date(2024, Month::January, 2).ok()
+        );
+    }
+
+    #[test]
+    fn pdl_naive_tidspunkt_med_og_uten_brøkdel_beholdes() {
+        let expected = Date::from_calendar_date(2024, Month::January, 1).ok();
+        assert_eq!(super::parse_pdl_datetime("2024-01-01T23:30:00"), expected);
+        assert_eq!(
+            super::parse_pdl_datetime("2024-01-01T23:30:00.123456"),
+            expected
+        );
+    }
+
+    #[test]
     fn ingen_inn_eller_utflyttinger_gir_ingen_flytte_info_fakta() {
-        let innflyttet: Vec<Option<NaiveDate>> = vec![];
-        let utflyttet: Vec<Option<NaiveDate>> = vec![];
+        let innflyttet: Vec<Option<Date>> = vec![];
+        let utflyttet: Vec<Option<Date>> = vec![];
         let person = create_person(&innflyttet, &utflyttet);
         let result = UtledeUtflyttingFakta::default().utlede_fakta(&person);
         let fakta = result.unwrap();
@@ -159,8 +169,8 @@ mod tests {
 
     #[test]
     fn kun_innflyttinger_gir_innflytting_fakta() {
-        let innflyttet: Vec<Option<NaiveDate>> = vec![Some(Local::now().date_naive())];
-        let utflyttet: Vec<Option<NaiveDate>> = vec![];
+        let innflyttet: Vec<Option<Date>> = vec![Some(OffsetDateTime::now_utc().date())];
+        let utflyttet: Vec<Option<Date>> = vec![];
         let person = create_person(&innflyttet, &utflyttet);
         let result = UtledeUtflyttingFakta::default().utlede_fakta(&person);
         let fakta = result.unwrap();
@@ -169,8 +179,8 @@ mod tests {
 
     #[test]
     fn kun_utflyttinger_gir_utflytting_fakta() {
-        let innflyttet: Vec<Option<NaiveDate>> = vec![];
-        let utflyttet: Vec<Option<NaiveDate>> = vec![Some(Local::now().date_naive())];
+        let innflyttet: Vec<Option<Date>> = vec![];
+        let utflyttet: Vec<Option<Date>> = vec![Some(OffsetDateTime::now_utc().date())];
         let person = create_person(&innflyttet, &utflyttet);
         let result = UtledeUtflyttingFakta::default().utlede_fakta(&person);
         let fakta = result.unwrap();
@@ -179,13 +189,13 @@ mod tests {
 
     #[test]
     fn inn_og_utflyttinger_paa_samme_dato_gir_ikke_mulig_aa_vite_fakte() {
-        let innflyttet: Vec<Option<NaiveDate>> = vec![
-            NaiveDate::from_ymd_opt(2026, 1, 13),
-            NaiveDate::from_ymd_opt(2026, 1, 13),
+        let innflyttet: Vec<Option<Date>> = vec![
+            Date::from_calendar_date(2026, Month::January, 13).ok(),
+            Date::from_calendar_date(2026, Month::January, 13).ok(),
         ];
-        let utflyttet: Vec<Option<NaiveDate>> = vec![
-            NaiveDate::from_ymd_opt(2026, 1, 13),
-            NaiveDate::from_ymd_opt(2026, 1, 13),
+        let utflyttet: Vec<Option<Date>> = vec![
+            Date::from_calendar_date(2026, Month::January, 13).ok(),
+            Date::from_calendar_date(2026, Month::January, 13).ok(),
         ];
         let person = create_person(&innflyttet, &utflyttet);
         let result = UtledeUtflyttingFakta::default().utlede_fakta(&person);
@@ -195,8 +205,10 @@ mod tests {
 
     #[test]
     fn inn_eller_utflyttinger_med_ukjent_dato_gir_ikke_mulig_aa_vite_fakte() {
-        let innflyttet: Vec<Option<NaiveDate>> = vec![NaiveDate::from_ymd_opt(2026, 3, 13), None];
-        let utflyttet: Vec<Option<NaiveDate>> = vec![NaiveDate::from_ymd_opt(2026, 1, 13)];
+        let innflyttet: Vec<Option<Date>> =
+            vec![Date::from_calendar_date(2026, Month::March, 13).ok(), None];
+        let utflyttet: Vec<Option<Date>> =
+            vec![Date::from_calendar_date(2026, Month::January, 13).ok()];
         let person = create_person(&innflyttet, &utflyttet);
         let result = UtledeUtflyttingFakta::default().utlede_fakta(&person);
         let fakta = result.unwrap();
@@ -205,8 +217,10 @@ mod tests {
 
     #[test]
     fn innflytting_etter_utflytting_gir_innflyttet_fakte() {
-        let innflyttet: Vec<Option<NaiveDate>> = vec![NaiveDate::from_ymd_opt(2026, 3, 13)];
-        let utflyttet: Vec<Option<NaiveDate>> = vec![NaiveDate::from_ymd_opt(2026, 1, 13)];
+        let innflyttet: Vec<Option<Date>> =
+            vec![Date::from_calendar_date(2026, Month::March, 13).ok()];
+        let utflyttet: Vec<Option<Date>> =
+            vec![Date::from_calendar_date(2026, Month::January, 13).ok()];
         let person = create_person(&innflyttet, &utflyttet);
         let result = UtledeUtflyttingFakta::default().utlede_fakta(&person);
         let fakta = result.unwrap();
@@ -215,8 +229,10 @@ mod tests {
 
     #[test]
     fn utflytting_etter_innflytting_gir_utflyttet_fakte() {
-        let innflyttet: Vec<Option<NaiveDate>> = vec![NaiveDate::from_ymd_opt(2026, 1, 13)];
-        let utflyttet: Vec<Option<NaiveDate>> = vec![NaiveDate::from_ymd_opt(2026, 3, 13)];
+        let innflyttet: Vec<Option<Date>> =
+            vec![Date::from_calendar_date(2026, Month::January, 13).ok()];
+        let utflyttet: Vec<Option<Date>> =
+            vec![Date::from_calendar_date(2026, Month::March, 13).ok()];
         let person = create_person(&innflyttet, &utflyttet);
         let result = UtledeUtflyttingFakta::default().utlede_fakta(&person);
         let fakta = result.unwrap();

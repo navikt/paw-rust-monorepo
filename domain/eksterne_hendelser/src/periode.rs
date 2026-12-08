@@ -40,12 +40,12 @@ mod tests {
     use crate::vo::brukertype::BrukerType;
     use crate::vo::metadata::MainMetadata;
     use crate::vo::tidspunkt_fra_kilde::TidspunktFraKilde;
-    use chrono::{DateTime, Utc};
     use mockito::Server;
     use paw_avro_serde::serde::{AvroDeserializer, AvroSerializer};
     use schema_registry_converter::schema_registry_common::SubjectNameStrategy;
     use schema_registry_mock::schema_definitions::avro_schemas;
     use schema_registry_mock::schema_registry_mock::create_schema_registry_mock_2;
+    use time::OffsetDateTime;
 
     #[test]
     fn test_periode_is_active() {
@@ -118,9 +118,7 @@ mod tests {
         }
     }
 
-    fn datetime_rfc3339(input: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(input)
-            .unwrap_or_else(|e| panic!("Ugyldig RFC 3339-tidspunkt '{input}': {e}"))
-            .with_timezone(&Utc)
+    fn datetime_rfc3339(input: &str) -> OffsetDateTime {
+        ::types::time::parse_rfc3339(input).unwrap()
     }
 }

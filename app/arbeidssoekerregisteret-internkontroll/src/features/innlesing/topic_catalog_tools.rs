@@ -5,13 +5,18 @@ use paw_kafka::{
     topics::{Topic, get_topic},
 };
 use paw_rust_base::env::RuntimeEnv;
+use time::OffsetDateTime;
 
 const DEFAULT_SIGNING_REQUIRED_FROM: &str = "2026-10-01T00:00:00Z";
 
 fn rfc3339_ms(time: &str) -> i64 {
-    time.parse::<chrono::DateTime<chrono::Utc>>()
-        .expect("Invalid timestamp format")
-        .timestamp_millis()
+    let timestamp = ::types::time::parse_rfc3339(time).expect("Invalid timestamp format");
+    millis_fra_tidspunkt(timestamp)
+}
+
+fn millis_fra_tidspunkt(timestamp: OffsetDateTime) -> i64 {
+    i64::try_from(timestamp.unix_timestamp_nanos().div_euclid(1_000_000))
+        .expect("OffsetDateTime millisecond timestamp fits in i64")
 }
 
 pub struct SigningReqiredFromTimestampMS(i64);

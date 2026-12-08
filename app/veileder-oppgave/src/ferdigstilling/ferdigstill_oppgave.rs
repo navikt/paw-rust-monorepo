@@ -8,8 +8,8 @@ use crate::domain::oppgave_status::OppgaveStatus;
 use crate::ferdigstilling::oppgave_hendelse::{OppgaveHendelseMelding, OppgaveHendelsetype};
 use HendelseLoggStatus::{EksternOppgaveFeilregistrert, EksternOppgaveFerdigstilt};
 use OppgaveStatus::{Ferdigbehandlet, Opprettet};
-use chrono::Utc;
 use sqlx::{Postgres, Transaction};
+use time::OffsetDateTime;
 
 pub async fn ferdigstill_oppgave(
     kafka_message_payload: &[u8],
@@ -44,7 +44,7 @@ pub async fn ferdigstill_oppgave(
                 ekstern_oppgave_id,
                 melding.hendelse.hendelsestype.to_string().to_lowercase()
             ),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         oppdater_hendelse_logg(oppgave.id(), hendelse_logg, tx).await?;
         tracing::info!(
@@ -126,7 +126,7 @@ mod tests {
             vec![],
             arbeidssoeker_id_1,
             Identitetsnummer::new("12345678901".to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         let oppgave_id = lagre_oppgave(&oppgave_til_ferdigstilling, &mut tx).await?;
         oppdater_oppgave_med_ekstern_id(
@@ -186,7 +186,7 @@ mod tests {
             vec![],
             arbeidssoeker_id_2,
             Identitetsnummer::new("12345678902".to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         let oppgave_id = lagre_oppgave(&oppgave_til_feilregistrering, &mut tx).await?;
         oppdater_oppgave_med_ekstern_id(

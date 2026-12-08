@@ -1,7 +1,7 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_with::{TimestampSecondsWithFrac, serde_as};
 use std::collections::HashSet;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::vo::Metadata;
@@ -43,10 +43,10 @@ pub struct PeriodeRad {
     pub periode_id: Uuid,
     pub identitetsnummer: String,
     #[serde_as(as = "TimestampSecondsWithFrac<f64>")]
-    pub fra: DateTime<Utc>,
+    pub fra: OffsetDateTime,
     #[serde_as(as = "Option<TimestampSecondsWithFrac<f64>>")]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub til: Option<DateTime<Utc>>,
+    pub til: Option<OffsetDateTime>,
 }
 
 impl PeriodeRad {

@@ -1,7 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use chrono::{DateTime, Utc};
 use rdkafka::{
     ClientConfig,
     consumer::{BaseConsumer, Consumer},
@@ -653,8 +652,8 @@ fn behandle_melding(
     });
     let tidspunkt_ms = tidspunkt_ms(message.timestamp());
     let tidspunkt = tidspunkt_ms
-        .and_then(DateTime::<Utc>::from_timestamp_millis)
-        .map(|date| date.to_rfc3339());
+        .and_then(|millis| ::types::time::from_unix_millis(millis).ok())
+        .map(::types::time::format_rfc3339_offset);
     Some(RåRecord {
         topic: message.topic().to_owned(),
         tidspunkt_ms,

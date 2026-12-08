@@ -1,6 +1,6 @@
-use chrono::Utc;
 use paw_error_handling::problem_details::ProblemDetails;
 use thiserror::Error;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Error, Debug)]
@@ -47,7 +47,7 @@ impl From<TilgangError> for ProblemDetails {
             status: 400,
             detail: None,
             instance: e.instance(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
         }
     }
 }

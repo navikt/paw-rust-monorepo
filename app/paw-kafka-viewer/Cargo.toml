@@ -11,6 +11,7 @@ local = []
 [dependencies]
 paw_observability = { path = "../../lib/paw_observability" }
 paw_rust_base = { path = "../../lib/paw_rust_base" }
+types = { path = "../../domain/types" }
 paw_kafka = { path = "../../lib/paw_kafka" }
 paw_oauth2_resource_server = { path = "../../lib/paw_oauth2_resource_server" }
 oauth2 = { path = "../../domain/oauth2" }
@@ -23,7 +24,7 @@ uuid = { workspace = true }
 rdkafka = { workspace = true }
 serde_json = { workspace = true }
 base64 = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 serde = { workspace = true }
 strum = { workspace = true }
 toml = { workspace = true }

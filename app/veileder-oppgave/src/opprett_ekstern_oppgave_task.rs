@@ -14,12 +14,12 @@ use crate::domain::oppgave::Oppgave;
 use crate::domain::oppgave_status::OppgaveStatus::{Opprettet, Ubehandlet};
 use crate::metrics::ekstern_oppgave_opprettelse_feil::inkrement_ekstern_oppgave_opprettelse_feil;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use rand::prelude::*;
 use sqlx::PgPool;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
+use time::OffsetDateTime;
 use tokio::task::JoinHandle;
 use tokio::time::interval;
 
@@ -62,7 +62,7 @@ async fn kjør_processing_loop(
 }
 
 pub async fn prosesser_ubehandlede_oppgaver(
-    fra_tidspunkt: DateTime<Utc>,
+    fra_tidspunkt: OffsetDateTime,
     batch_size: NonZeroU32,
     oppgave_api_client: Arc<OppgaveApiClient>,
     db_pool: PgPool,
@@ -114,7 +114,7 @@ async fn prosesser_oppgave(
             let hendelse_logg = HendelseLoggEntry::new(
                 EksternOppgaveOpprettet,
                 "Ekstern oppgave_id opprettet".to_string(),
-                Utc::now(),
+                OffsetDateTime::now_utc(),
             );
             oppdater_hendelse_logg(oppgave.id(), hendelse_logg, &mut tx).await?;
             tracing::info!("Oppgave {} opprettet i Oppgave API", oppgave.id());
@@ -153,8 +153,11 @@ async fn prosesser_oppgave(
                 error_melding
             );
 
-            let hendelse_logg =
-                HendelseLoggEntry::new(EksternOppgaveOpprettelseFeilet, error_melding, Utc::now());
+            let hendelse_logg = HendelseLoggEntry::new(
+                EksternOppgaveOpprettelseFeilet,
+                error_melding,
+                OffsetDateTime::now_utc(),
+            );
             oppdater_hendelse_logg(oppgave.id(), hendelse_logg, &mut tx).await?;
             tx.commit().await?;
         }
@@ -259,7 +262,7 @@ mod tests {
 
         // Tom batch: ingen oppgaver, ingen HTTP-kall forventet
         prosesser_ubehandlede_oppgaver(
-            DateTime::UNIX_EPOCH,
+            OffsetDateTime::UNIX_EPOCH,
             NonZeroU32::try_from(3).unwrap(),
             Arc::clone(&oppgave_api_client),
             pg_pool.clone(),
@@ -277,7 +280,7 @@ mod tests {
             vec![],
             arbeidssoeker_id_1,
             Identitetsnummer::new(identitetsnummer_1.to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         lagre_oppgave(&ubehandlet_oppgave_1, &mut tx).await?;
 
@@ -289,7 +292,7 @@ mod tests {
             vec![],
             arbeidssoeker_id_2,
             Identitetsnummer::new(identitetsnummer_2.to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         lagre_oppgave(&ubehandlet_oppgave_2, &mut tx).await?;
 
@@ -301,13 +304,13 @@ mod tests {
             vec![],
             arbeidssoeker_id_3,
             Identitetsnummer::new(identitetsnummer_3.to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         lagre_oppgave(&ubehandlet_oppgave_3, &mut tx).await?;
 
         tx.commit().await?;
 
-        let fra_dato = DateTime::UNIX_EPOCH;
+        let fra_dato = OffsetDateTime::UNIX_EPOCH;
         let result = prosesser_ubehandlede_oppgaver(
             fra_dato,
             NonZeroU32::new(3).unwrap(),
@@ -410,7 +413,7 @@ mod tests {
             vec![],
             arbeidssoeker_id,
             Identitetsnummer::new(identitetsnummer.to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         lagre_oppgave(&oppgave_i_kø, &mut tx).await?;
         tx.commit().await?;
@@ -418,7 +421,7 @@ mod tests {
         let mut hent_eldste_oppgaver_tx = pg_pool.begin().await?;
         let mut oppgaver = hent_de_eldste_ubehandlede_oppgavene(
             NonZeroU32::new(1).unwrap(),
-            DateTime::UNIX_EPOCH,
+            OffsetDateTime::UNIX_EPOCH,
             &mut hent_eldste_oppgaver_tx,
         )
         .await?;

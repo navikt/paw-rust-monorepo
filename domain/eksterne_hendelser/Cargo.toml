@@ -9,11 +9,12 @@ paw_avro_serde = { path = "../../lib/paw_avro_serde" }
 serde = { workspace = true, features = ["derive"] }
 uuid = { workspace = true, features = ["serde"] }
 strum = { workspace = true }
-chrono = { workspace = true, features = ["serde"] }
+time = { workspace = true }
 serde_with = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+types = { path = "../types" }
 schema_registry_mock = { path = "../../test/schema_registry_mock" }
 
 tokio = { workspace = true }

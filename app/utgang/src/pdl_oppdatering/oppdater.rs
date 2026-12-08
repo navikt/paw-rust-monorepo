@@ -5,11 +5,11 @@ use crate::{
     pdl::pdl_query::PDLClient,
 };
 use anyhow::Result;
-use chrono::{DateTime, Duration, Utc};
 use interne_hendelser::vo::Opplysninger;
 use pdl_graphql::pdl::{Person, hent_person_bolk::HentPersonBolkHentPersonBolk};
 use regler_arbeidssoeker::fakta::person_fakta::utled_fakta;
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use tracing::instrument;
 use types::identitetsnummer::Identitetsnummer;
 
@@ -42,7 +42,7 @@ impl PdlDataOppdatering {
         }
     }
     #[instrument(skip(self))]
-    pub async fn kjoer_oppdatering(&self, gjeldene_tidspunkt: DateTime<Utc>) -> Result<bool> {
+    pub async fn kjoer_oppdatering(&self, gjeldene_tidspunkt: OffsetDateTime) -> Result<bool> {
         tracing::info!("Starter oppdatering av PDL data");
         let vannmerke = gjeldene_tidspunkt - self.inner.data_gyldighet;
         let mut tx = self.inner.pg_pool.begin().await?;

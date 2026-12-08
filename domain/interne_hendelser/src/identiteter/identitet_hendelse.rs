@@ -1,6 +1,6 @@
 use crate::identiteter::identitet::Identitet;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +21,7 @@ pub enum IdentitetHendelse {
 pub struct IdentiteterEndretHendelse {
     pub hendelse_id: Uuid,
     #[serde(with = "crate::vo::unix_timestamp")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub identiteter: Vec<Identitet>,
     #[serde(default)]
     pub tidligere_identiteter: Vec<Identitet>,
@@ -32,7 +32,7 @@ pub struct IdentiteterEndretHendelse {
 pub struct IdentiteterMergetHendelse {
     pub hendelse_id: Uuid,
     #[serde(with = "crate::vo::unix_timestamp")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub identiteter: Vec<Identitet>,
     #[serde(default)]
     pub tidligere_identiteter: Vec<Identitet>,
@@ -43,7 +43,7 @@ pub struct IdentiteterMergetHendelse {
 pub struct IdentiteterSplittetHendelse {
     pub hendelse_id: Uuid,
     #[serde(with = "crate::vo::unix_timestamp")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     pub identiteter: Vec<Identitet>,
     #[serde(default)]
     pub tidligere_identiteter: Vec<Identitet>,
@@ -54,7 +54,7 @@ pub struct IdentiteterSplittetHendelse {
 pub struct IdentiteterSlettetHendelse {
     pub hendelse_id: Uuid,
     #[serde(with = "crate::vo::unix_timestamp")]
-    pub hendelse_tidspunkt: DateTime<Utc>,
+    pub hendelse_tidspunkt: OffsetDateTime,
     #[serde(default)]
     pub tidligere_identiteter: Vec<Identitet>,
 }

@@ -3,10 +3,10 @@ mod common;
 use std::collections::HashSet;
 use std::num::NonZeroU16;
 
-use chrono::{Duration, Timelike, Utc};
 use common::{aktiv_periode, avsluttet_periode, les_rad, setup};
 use interne_hendelser::vo::Opplysning;
-use paw_test::hendelse_builder::{StartetBuilder, rfc3339};
+use paw_test::hendelse_builder::StartetBuilder;
+use time::{Duration, OffsetDateTime, PrimitiveDateTime, macros::datetime};
 use types::arbeidssoekerperiode_id::ArbeidssoekerperiodeId;
 use utgang::dao::les_periode::{hent_utdaterte_perioder, oppdater_periode};
 use utgang::dao::skriv_periode::{skriv_periode_melding, skriv_startet_hendelse};
@@ -119,7 +119,7 @@ async fn skriv_periode_melding_upsert_beholder_tilstand_fra_startet_hendelse() {
 #[tokio::test]
 async fn hent_utdaterte_perioder_returnerer_kun_eldre_enn_vannmerke() {
     let pool = setup().await;
-    let vannmerke = Utc::now();
+    let vannmerke = OffsetDateTime::now_utc();
 
     let gammel_id = Uuid::new_v4();
     let mut tx = pool.begin().await.unwrap();
@@ -129,7 +129,7 @@ async fn hent_utdaterte_perioder_returnerer_kun_eldre_enn_vannmerke() {
             hendelse_id: gammel_id,
             identitetsnummer: "10000000001".to_string(),
             utfoert_av_id: "10000000001".to_string(),
-            tidspunkt: rfc3339("2024-01-01T00:00:00Z"),
+            tidspunkt: datetime!(2024-01-01 0:00 UTC),
             ..Default::default()
         }
         .build(),
@@ -141,7 +141,7 @@ async fn hent_utdaterte_perioder_returnerer_kun_eldre_enn_vannmerke() {
         StartetBuilder {
             identitetsnummer: "20000000002".to_string(),
             utfoert_av_id: "20000000002".to_string(),
-            tidspunkt: Utc::now() + Duration::hours(1),
+            tidspunkt: OffsetDateTime::now_utc() + Duration::hours(1),
             ..Default::default()
         }
         .build(),
@@ -163,8 +163,8 @@ async fn hent_utdaterte_perioder_returnerer_kun_eldre_enn_vannmerke() {
 #[tokio::test]
 async fn hent_utdaterte_perioder_ekskluderer_trenger_kontroll_true() {
     let pool = setup().await;
-    let vannmerke = Utc::now() + Duration::hours(1);
-    let gammelt_tidspunkt = rfc3339("2024-01-01T00:00:00Z");
+    let vannmerke = OffsetDateTime::now_utc() + Duration::hours(1);
+    let gammelt_tidspunkt = datetime!(2024-01-01 0:00 UTC);
 
     let uten_id = Uuid::new_v4();
     let med_id = Uuid::new_v4();
@@ -212,8 +212,8 @@ async fn hent_utdaterte_perioder_ekskluderer_trenger_kontroll_true() {
 #[tokio::test]
 async fn hent_utdaterte_perioder_respekterer_limit() {
     let pool = setup().await;
-    let vannmerke = Utc::now() + Duration::hours(1);
-    let gammelt_tidspunkt = rfc3339("2024-01-01T00:00:00Z");
+    let vannmerke = OffsetDateTime::now_utc() + Duration::hours(1);
+    let gammelt_tidspunkt = datetime!(2024-01-01 0:00 UTC);
 
     let mut tx = pool.begin().await.unwrap();
     for i in 0..5u8 {
@@ -253,8 +253,8 @@ async fn oppdater_periode_endrer_sist_oppdatert_og_trenger_kontroll() {
     skriv_startet_hendelse(&mut tx, startet).await.unwrap();
     tx.commit().await.unwrap();
 
-    let ny_tid = (Utc::now() + Duration::hours(1))
-        .with_nanosecond(0)
+    let ny_tid = (OffsetDateTime::now_utc() + Duration::hours(1))
+        .replace_nanosecond(0)
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
     oppdater_periode(&mut tx, id.clone(), ny_tid, true, None)
@@ -264,7 +264,10 @@ async fn oppdater_periode_endrer_sist_oppdatert_og_trenger_kontroll() {
 
     let rad = les_rad(&pool, id.0).await.unwrap();
     assert!(rad.trenger_kontroll);
-    assert_eq!(rad.sist_oppdatert, ny_tid.naive_utc());
+    assert_eq!(
+        rad.sist_oppdatert,
+        PrimitiveDateTime::new(ny_tid.date(), ny_tid.time())
+    );
 }
 
 #[tokio::test]
@@ -287,9 +290,15 @@ async fn oppdater_periode_kan_sette_ny_tilstand() {
         forrige: None,
     };
     let mut tx = pool.begin().await.unwrap();
-    oppdater_periode(&mut tx, id.clone(), Utc::now(), false, Some(ny_tilstand))
-        .await
-        .unwrap();
+    oppdater_periode(
+        &mut tx,
+        id.clone(),
+        OffsetDateTime::now_utc(),
+        false,
+        Some(ny_tilstand),
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     let rad = les_rad(&pool, id.0).await.unwrap();

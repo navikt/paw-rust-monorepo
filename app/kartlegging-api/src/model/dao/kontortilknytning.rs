@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use sqlx::{FromRow, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, FromRow)]
@@ -10,7 +10,7 @@ pub(crate) struct KontortilknytningRow {
     pub kontor_id: String,
     pub kontor_navn: String,
     pub kontor_type: String,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
 }
 
 impl KontortilknytningRow {
@@ -21,7 +21,7 @@ impl KontortilknytningRow {
         kontor_id: String,
         kontor_navn: String,
         kontor_type: String,
-        tidspunkt: DateTime<Utc>,
+        tidspunkt: OffsetDateTime,
     ) -> Self {
         Self {
             id,
@@ -134,7 +134,7 @@ pub async fn insert<'a>(
     .bind(&row.kontor_navn)
     .bind(&row.kontor_type)
     .bind(&row.tidspunkt)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -166,7 +166,7 @@ pub async fn update<'a>(
     .bind(&row.kontor_navn)
     .bind(&row.kontor_type)
     .bind(&row.tidspunkt)
-    .bind(Utc::now())
+    .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())
@@ -202,7 +202,7 @@ mod tests {
 
         let aktor_id_1 = "aktor-batch-1";
         let aktor_id_2 = "aktor-batch-2";
-        let naa = Utc::now();
+        let naa = OffsetDateTime::now_utc();
 
         insert(
             &mut tx,

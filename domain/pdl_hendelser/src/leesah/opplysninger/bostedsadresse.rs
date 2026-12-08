@@ -2,7 +2,6 @@ use crate::leesah::opplysninger::common::adresse::{
     Matrikkeladresse, UkjentBosted, UtenlandskAdresse, Vegadresse,
 };
 use avro_types::date::EpochDate;
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
 
@@ -11,11 +10,11 @@ use serde_with::serde_as;
 #[serde(rename_all = "camelCase")]
 pub struct Bostedsadresse {
     #[serde_as(as = "Option<EpochDate>")]
-    pub angitt_flyttedato: Option<NaiveDate>,
+    pub angitt_flyttedato: Option<time::Date>,
     #[serde_as(as = "Option<EpochDate>")]
-    pub gyldig_fra_og_med: Option<NaiveDate>,
+    pub gyldig_fra_og_med: Option<time::Date>,
     #[serde_as(as = "Option<EpochDate>")]
-    pub gyldig_til_og_med: Option<NaiveDate>,
+    pub gyldig_til_og_med: Option<time::Date>,
     pub co_adressenavn: Option<String>,
     pub vegadresse: Option<Vegadresse>,
     pub matrikkeladresse: Option<Matrikkeladresse>,

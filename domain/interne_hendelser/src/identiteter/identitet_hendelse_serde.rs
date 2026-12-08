@@ -97,7 +97,7 @@ mod tests {
                 IdentitetHendelse::IdentiteterSplittet(h) => h.hendelse_tidspunkt,
                 IdentitetHendelse::IdentiteterSlettet(h) => h.hendelse_tidspunkt,
             };
-            assert_eq!(tidspunkt.timestamp(), 1_741_944_413, "{hendelse_type}");
+            assert_eq!(tidspunkt.unix_timestamp(), 1_741_944_413, "{hendelse_type}");
         }
     }
 }

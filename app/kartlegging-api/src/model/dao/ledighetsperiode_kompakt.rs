@@ -1,15 +1,15 @@
-use chrono::{DateTime, Utc};
 use sqlx::{FromRow, Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, FromRow)]
 pub(crate) struct LedighetsperiodeKompaktRow {
     pub arbeidssoeker_id: i64,
     pub periode_id: Uuid,
-    pub arbeidssoeker_fra: DateTime<Utc>,
-    pub arbeidsledig_fra: Option<DateTime<Utc>>,
+    pub arbeidssoeker_fra: OffsetDateTime,
+    pub arbeidsledig_fra: Option<OffsetDateTime>,
     #[allow(unused)]
-    pub arbeidssoeker_til: Option<DateTime<Utc>>,
+    pub arbeidssoeker_til: Option<OffsetDateTime>,
     pub egenvurdert_til: Option<String>,
     pub bekreftelse_har_jobbet: Option<bool>,
     pub bekreftelse_vil_fortsette: Option<bool>,
@@ -78,9 +78,9 @@ mod tests {
     use crate::model::dao::egenvurdering::EgenvurderingRow;
     use crate::model::dao::kartlegging::KartleggingRow;
     use crate::model::dao::{arbeidssoeker, bekreftelse, egenvurdering, kartlegging};
-    use chrono::Duration;
     use postgres_testcontainer::postgres::setup_postgres_container;
     use sqlx::PgPool;
+    use time::Duration;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn select_by_arbeidssoeker_ids_korrelerer_egenvurdering_og_bekreftelse_per_periode() {
@@ -91,7 +91,7 @@ mod tests {
         let arbeidssoeker_id_2 = 10_002_i64;
         let periode_id_1 = Uuid::new_v4();
         let periode_id_2 = Uuid::new_v4();
-        let naa = Utc::now();
+        let naa = OffsetDateTime::now_utc();
 
         context
             .insert_arbeidssoeker(&mut tx, arbeidssoeker_id_1)
@@ -174,7 +174,7 @@ mod tests {
         let ukjent_arbeidssoeker_id = 10_999_i64;
         let periode_id_avsluttet = Uuid::new_v4();
         let periode_id_aktiv = Uuid::new_v4();
-        let naa = Utc::now();
+        let naa = OffsetDateTime::now_utc();
 
         context
             .insert_arbeidssoeker(&mut tx, arbeidssoeker_id)
@@ -257,8 +257,8 @@ mod tests {
             tx: &mut Transaction<'_, Postgres>,
             periode_id: Uuid,
             arbeidssoeker_id: i64,
-            arbeidssoeker_fra: DateTime<Utc>,
-            arbeidsledig_fra: Option<DateTime<Utc>>,
+            arbeidssoeker_fra: OffsetDateTime,
+            arbeidsledig_fra: Option<OffsetDateTime>,
         ) {
             kartlegging::insert(
                 tx,
@@ -279,9 +279,9 @@ mod tests {
             tx: &mut Transaction<'_, Postgres>,
             periode_id: Uuid,
             arbeidssoeker_id: i64,
-            arbeidssoeker_fra: DateTime<Utc>,
-            arbeidssoeker_til: DateTime<Utc>,
-            arbeidsledig_fra: Option<DateTime<Utc>>,
+            arbeidssoeker_fra: OffsetDateTime,
+            arbeidssoeker_til: OffsetDateTime,
+            arbeidsledig_fra: Option<OffsetDateTime>,
         ) {
             kartlegging::insert(
                 tx,
@@ -302,7 +302,7 @@ mod tests {
             tx: &mut Transaction<'_, Postgres>,
             periode_id: Uuid,
             egenvurdert_til: &str,
-            tidspunkt: DateTime<Utc>,
+            tidspunkt: OffsetDateTime,
         ) {
             egenvurdering::insert(
                 tx,
@@ -325,7 +325,7 @@ mod tests {
             periode_id: Uuid,
             har_jobbet: bool,
             vil_fortsette: bool,
-            gjelder_til: DateTime<Utc>,
+            gjelder_til: OffsetDateTime,
         ) {
             bekreftelse::insert(
                 tx,

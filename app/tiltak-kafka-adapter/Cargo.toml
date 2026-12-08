@@ -11,6 +11,7 @@ name = "tiltak_kafka_adapter"
 path = "src/lib.rs"
 
 [dependencies]
+types = { path = "../../domain/types" }
 errors = { path = "../../domain/errors" }
 eksterne_hendelser = { path = "../../domain/eksterne_hendelser" }
 mulighetsrommet = { path = "../../domain/mulighetsrommet" }
@@ -29,7 +30,7 @@ paw_error_handling = { path = "../../lib/paw_error_handling" }
 paw_oauth2_resource_server = { path = "../../lib/paw_oauth2_resource_server" }
 
 sqlx = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 uuid = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }

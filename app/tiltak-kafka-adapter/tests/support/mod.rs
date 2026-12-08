@@ -1,4 +1,5 @@
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+use types::time::parse_rfc3339;
 use uuid::Uuid;
 
 pub mod clients;
@@ -13,8 +14,6 @@ pub fn uuid(s: &str) -> Uuid {
     Uuid::parse_str(s).expect("Malformed UUID")
 }
 
-pub fn timestamp(s: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(s)
-        .expect("Malformed timestamp")
-        .to_utc()
+pub fn timestamp(s: &str) -> OffsetDateTime {
+    parse_rfc3339(s).expect("Malformed timestamp")
 }

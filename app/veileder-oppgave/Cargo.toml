@@ -26,7 +26,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 serde-env-field = { workspace = true }
 sqlx = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 reqwest = { workspace = true }

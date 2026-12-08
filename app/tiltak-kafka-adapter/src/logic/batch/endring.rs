@@ -12,11 +12,11 @@ pub fn skal_endres(rows: &[TiltakDeltakelseRow], historikk: &[Deltakelse]) -> bo
 mod tests {
     use super::*;
     use crate::model::dao::tiltak_deltakelse::TiltakOpphav;
-    use chrono::{DateTime, Utc};
     use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
+    use time::OffsetDateTime;
     use uuid::Uuid;
 
-    fn deltakelse(id: &Uuid, oppdatert: &DateTime<Utc>) -> Deltakelse {
+    fn deltakelse(id: &Uuid, oppdatert: &OffsetDateTime) -> Deltakelse {
         serde_json::from_value::<TiltakshistorikkV1Response>(serde_json::json!({
             "historikk": [{
                 "type": "TeamTiltakAvtale",
@@ -24,7 +24,7 @@ mod tests {
                 "startDato": null,
                 "sluttDato": null,
                 "opprettetTidspunkt": "2026-01-01T00:00:00Z",
-                "oppdatertTidspunkt": oppdatert.to_rfc3339(),
+                "oppdatertTidspunkt": ::types::time::format_rfc3339_offset(*oppdatert),
                 "id": id,
                 "tittel": "Arbeidstrening",
                 "tiltakstype": {"tiltakskode": "ARBEIDSTRENING", "navn": "Arbeidstrening"},
@@ -40,7 +40,7 @@ mod tests {
         .remove(0)
     }
 
-    fn row(deltakelse_id: &Uuid, oppdatert_tidspunkt: &DateTime<Utc>) -> TiltakDeltakelseRow {
+    fn row(deltakelse_id: &Uuid, oppdatert_tidspunkt: &OffsetDateTime) -> TiltakDeltakelseRow {
         TiltakDeltakelseRow::new(
             deltakelse_id.clone(),
             oppdatert_tidspunkt.clone(),
@@ -48,10 +48,8 @@ mod tests {
         )
     }
 
-    fn utc(s: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(s)
-            .expect("Malformed timestamp")
-            .to_utc()
+    fn utc(s: &str) -> OffsetDateTime {
+        ::types::time::parse_rfc3339(s).expect("Malformed timestamp")
     }
 
     const T1: &str = "2026-01-01T00:00:00Z";

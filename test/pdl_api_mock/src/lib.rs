@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use mockito::{Matcher, Mock, Request, ServerGuard};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -34,7 +33,7 @@ impl PdlMockIdent {
 }
 
 pub struct PdlMockPerson {
-    pub foedselsdato: NaiveDate,
+    pub foedselsdato: time::Date,
     pub folkeregisterpersonstatus: String,
     pub kommunenummer: String,
 }
@@ -42,7 +41,7 @@ pub struct PdlMockPerson {
 impl PdlMockPerson {
     fn new(kommunenummer: &str) -> Self {
         Self {
-            foedselsdato: NaiveDate::from_ymd_opt(1970, 1, 1).expect("Kunne ikke lage NaiveDate"),
+            foedselsdato: time::macros::date!(1970 - 01 - 01),
             folkeregisterpersonstatus: "bosattEtterFolkeregisterloven".to_string(),
             kommunenummer: kommunenummer.to_string(),
         }
@@ -245,9 +244,9 @@ async fn person_mock(
     ident: &str,
     person: &PdlMockPerson,
 ) -> Mock {
-    let foedselsdato = person.foedselsdato.clone();
-    let foedselsdato_string = foedselsdato.format("%Y-%m-%d").to_string();
-    let foedselsaar_string = foedselsdato.format("%Y").to_string();
+    let foedselsdato = person.foedselsdato;
+    let foedselsdato_string = foedselsdato.to_string();
+    let foedselsaar_string = foedselsdato.year().to_string();
     let folkeregisterpersonstatus = person.folkeregisterpersonstatus.clone();
     let kommunenummer = person.kommunenummer.clone();
     mockito_server

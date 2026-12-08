@@ -1,6 +1,6 @@
 use crate::domain::oppgave_type::OppgaveType;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use types::identitetsnummer::Identitetsnummer;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -61,7 +61,7 @@ const KONTAKT_BRUKER: &str = "KONT_BRUK";
 fn avvist_under_18(identitetsnummer: Identitetsnummer) -> OpprettOppgaveRequest {
     OpprettOppgaveRequest {
         personident: Some(String::from(identitetsnummer)),
-        aktiv_dato: Utc::now().format("%Y-%m-%d").to_string(),
+        aktiv_dato: OffsetDateTime::now_utc().date().to_string(),
         prioritet: PrioritetV1::Norm,
         oppgavetype: KONTAKT_BRUKER.to_string(),
         tema: GENERELL.to_string(),
@@ -80,7 +80,7 @@ const VURDER_HENVENDELSE: &str = "VURD_HENV";
 fn vurder_oppholdsstatus(identitetsnummer: Identitetsnummer) -> OpprettOppgaveRequest {
     OpprettOppgaveRequest {
         personident: Some(String::from(identitetsnummer)),
-        aktiv_dato: Utc::now().format("%Y-%m-%d").to_string(),
+        aktiv_dato: OffsetDateTime::now_utc().date().to_string(),
         prioritet: PrioritetV1::Norm,
         oppgavetype: VURDER_HENVENDELSE.to_string(),
         tema: GENERELL.to_string(),
@@ -94,7 +94,7 @@ impl Default for OpprettOppgaveRequest {
         Self {
             tema: String::new(),
             oppgavetype: String::new(),
-            aktiv_dato: Utc::now().format("%Y-%m-%d").to_string(),
+            aktiv_dato: OffsetDateTime::now_utc().date().to_string(),
             prioritet: PrioritetV1::Norm,
             personident: None,
             orgnr: None,

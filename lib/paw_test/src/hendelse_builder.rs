@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use interne_hendelser::{
     Avvist, InterneHendelser, Startet,
     vo::{Bruker, BrukerType, Metadata, Opplysning},
@@ -6,14 +5,13 @@ use interne_hendelser::{
 use std::collections::HashSet;
 use uuid::Uuid;
 
-pub fn rfc3339(input: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(input)
+pub fn rfc3339(input: &str) -> time::OffsetDateTime {
+    ::types::time::parse_rfc3339(input)
         .unwrap_or_else(|e| panic!("Ugyldig RFC 3339-tidspunkt '{input}': {e}"))
-        .with_timezone(&Utc)
 }
 
-fn default_tidspunkt() -> DateTime<Utc> {
-    rfc3339("2024-01-01T12:00:00Z")
+fn default_tidspunkt() -> time::OffsetDateTime {
+    time::macros::datetime!(2024-01-01 12:00 UTC)
 }
 
 fn default_ident() -> String {
@@ -24,7 +22,7 @@ pub struct StartetBuilder {
     pub hendelse_id: Uuid,
     pub arbeidssoeker_id: i64,
     pub identitetsnummer: String,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: time::OffsetDateTime,
     pub bruker_type: BrukerType,
     pub utfoert_av_id: String,
     pub opplysninger: HashSet<Opplysning>,
@@ -89,7 +87,7 @@ pub struct AvvistBuilder {
     pub hendelse_id: Uuid,
     pub arbeidssoeker_id: i64,
     pub identitetsnummer: String,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: time::OffsetDateTime,
     pub bruker_type: BrukerType,
     pub utfoert_av_id: String,
     pub opplysninger: HashSet<Opplysning>,

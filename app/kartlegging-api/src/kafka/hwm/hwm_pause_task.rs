@@ -7,6 +7,7 @@ use rdkafka::consumer::StreamConsumer;
 use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::Arc;
 use std::time::Duration;
+use time::OffsetDateTime;
 use tokio::task::JoinHandle;
 
 /// Sjekker periodisk om noen pausede partisjoner (avventer periode) har stått pauset lenger enn
@@ -69,7 +70,7 @@ async fn check_for_stuck_partitions(
     let paused = hwm_pause::paused_partitions(tx, consumer, version).await;
     let since: Vec<_> = paused.iter().map(|p| p.since).collect();
 
-    if is_any_partition_stuck(&since, chrono::Utc::now(), threshold) {
+    if is_any_partition_stuck(&since, OffsetDateTime::now_utc(), threshold) {
         tracing::error!(
             "Partisjon(er) har vært pauset lenger enn {:?} — markerer appen som usunn",
             threshold
@@ -81,12 +82,12 @@ async fn check_for_stuck_partitions(
 
 /// Avgjør om minst én pauset partisjon har passert `threshold`.
 fn is_any_partition_stuck(
-    paused_since: &[chrono::DateTime<chrono::Utc>],
-    now: chrono::DateTime<chrono::Utc>,
+    paused_since: &[OffsetDateTime],
+    now: OffsetDateTime,
     threshold: Duration,
 ) -> bool {
     paused_since.iter().any(|since| {
-        let elapsed = (now - *since).to_std().unwrap_or(Duration::ZERO);
+        let elapsed: Duration = (now - *since).try_into().unwrap_or(Duration::ZERO);
         elapsed >= threshold
     })
 }
@@ -94,21 +95,20 @@ fn is_any_partition_stuck(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration as ChronoDuration;
-
+    use time::Duration as TimeDuration;
     const TERSKEL: Duration = Duration::from_secs(60 * 60);
 
     #[test]
     fn ingen_pausede_partisjoner_er_ikke_fastlaast() {
-        let now = chrono::Utc::now();
+        let now = OffsetDateTime::now_utc();
         assert!(!is_any_partition_stuck(&[], now, TERSKEL));
     }
 
     #[test]
     fn ingen_partisjon_over_terskel_er_ikke_fastlaast() {
-        let now = chrono::Utc::now();
-        let nylig_pauset = now - ChronoDuration::minutes(5);
-        let snart_over_grensen = now - ChronoDuration::minutes(59);
+        let now = OffsetDateTime::now_utc();
+        let nylig_pauset = now - TimeDuration::minutes(5);
+        let snart_over_grensen = now - TimeDuration::minutes(59);
 
         assert!(!is_any_partition_stuck(
             &[nylig_pauset, snart_over_grensen],
@@ -119,9 +119,9 @@ mod tests {
 
     #[test]
     fn en_partisjon_over_terskel_regnes_som_fastlaast() {
-        let now = chrono::Utc::now();
-        let nylig_pauset = now - ChronoDuration::minutes(5);
-        let over_terskel = now - ChronoDuration::hours(2);
+        let now = OffsetDateTime::now_utc();
+        let nylig_pauset = now - TimeDuration::minutes(5);
+        let over_terskel = now - TimeDuration::hours(2);
 
         assert!(is_any_partition_stuck(
             &[nylig_pauset, over_terskel],
@@ -132,8 +132,8 @@ mod tests {
 
     #[test]
     fn partisjon_noyaktig_paa_terskelen_regnes_som_fastlaast() {
-        let now = chrono::Utc::now();
-        let noyaktig_paa_grensen = now - ChronoDuration::hours(1);
+        let now = OffsetDateTime::now_utc();
+        let noyaktig_paa_grensen = now - TimeDuration::hours(1);
 
         assert!(is_any_partition_stuck(
             &[noyaktig_paa_grensen],

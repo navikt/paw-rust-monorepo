@@ -67,8 +67,8 @@ mod tests {
     use crate::domain::oppgave_status::OppgaveStatus::{Ferdigbehandlet, Ubehandlet};
     use crate::domain::oppgave_type::OppgaveType::{AvvistUnder18, VurderOppholdsstatus};
     use anyhow::Result;
-    use chrono::Utc;
     use postgres_testcontainer::postgres::setup_postgres_container;
+    use time::OffsetDateTime;
     use types::arbeidssoeker_id::ArbeidssoekerId;
     use types::identitetsnummer::Identitetsnummer;
     use uuid::Uuid;
@@ -89,7 +89,7 @@ mod tests {
             vec![],
             ArbeidssoekerId(1),
             Identitetsnummer::new("12345678901".to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         let avvist_ubehandlet_2 = Oppgave::new(
             Uuid::new_v4(),
@@ -98,7 +98,7 @@ mod tests {
             vec![],
             ArbeidssoekerId(2),
             Identitetsnummer::new("12345678902".to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         let avvist_ferdigbehandlet = Oppgave::new(
             Uuid::new_v4(),
@@ -107,7 +107,7 @@ mod tests {
             vec![],
             ArbeidssoekerId(3),
             Identitetsnummer::new("12345678903".to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
         let vurder_ubehandlet = Oppgave::new(
             Uuid::new_v4(),
@@ -116,7 +116,7 @@ mod tests {
             vec![],
             ArbeidssoekerId(4),
             Identitetsnummer::new("12345678904".to_string()).unwrap(),
-            Utc::now(),
+            OffsetDateTime::now_utc(),
         );
 
         lagre_oppgave(&avvist_ubehandlet_1, &mut tx).await?;

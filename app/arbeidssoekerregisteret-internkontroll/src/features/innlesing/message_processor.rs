@@ -1,6 +1,5 @@
 use std::pin::Pin;
 
-use chrono::{DateTime, Utc};
 use paw_kafka::{
     hwm::hwm_message_processor::{MessageProcessor, ProcessorError},
     signing::{KeyError, PayloadError, RecordVerifier, VerificationError},
@@ -8,6 +7,7 @@ use paw_kafka::{
 use rdkafka::Message;
 use rdkafka::message::{Headers, OwnedMessage};
 use sqlx::{Postgres, Transaction};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::features::innlesing::{
@@ -75,9 +75,11 @@ impl InternkontrollMessageProcessor {
         };
 
         let reference_time_ms = get_stream_time(tx, topic_id, msg.partition()).await?;
-        let signature = match reference_time_ms
-            .and_then(|ms| DateTime::<Utc>::from_timestamp_millis(ms).map(|time| (ms, time)))
-        {
+        let signature = match reference_time_ms.and_then(|ms| {
+            ::types::time::from_unix_millis(ms)
+                .ok()
+                .map(|time| (ms, time))
+        }) {
             Some((reference_time_ms, reference_time)) => {
                 let signature =
                     signature_from_verification(self.record_verifier.validate(reference_time, msg));
@@ -129,7 +131,7 @@ impl InternkontrollMessageProcessor {
                     .as_ref()
                     .and_then(|melding| melding.identitetsnummer.clone()),
                 utfoert: dekodet.as_ref().and_then(|melding| melding.utfoert.clone()),
-                derived_at: Utc::now(),
+                derived_at: OffsetDateTime::now_utc(),
             },
         )
         .await?;

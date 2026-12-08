@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use paw_kafka::producer::{RecordInterceptor, SignedProducer, TRACEPARENT_HEADER};
 use paw_kafka::signing::{
     PublicKey, RecordSigner, RecordVerifier, ValidSignature, VerificationError,
@@ -6,6 +5,7 @@ use paw_kafka::signing::{
 use rdkafka::message::{Header, Headers, OwnedHeaders, OwnedMessage, Timestamp, ToBytes};
 use rdkafka::producer::{FutureProducer, FutureRecord};
 use rdkafka::{ClientConfig, Message};
+use time::OffsetDateTime;
 
 // Deliberately non-production keypair, the same as in tests/compatibility.rs.
 const PRIVATE_KEY: &str = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgTcHjbk5UsMgesz27gQae18+ywlN7oD/8r8M0VT4eXD6hRANCAARXUHblPuIyGzgOyofTZyaysNxqJRbqX+T/AaN3YZ4yunMFK5FEv9TIUqLaErcLHlKEd3nYmBlTEqWWqWkImxNj";
@@ -46,7 +46,7 @@ fn as_message<K: ToBytes + ?Sized, P: ToBytes + ?Sized>(
 }
 
 fn validate(message: &OwnedMessage) -> Result<ValidSignature, VerificationError> {
-    verifier().validate(Utc::now(), message)
+    verifier().validate(OffsetDateTime::now_utc(), message)
 }
 
 fn with_traceparent(value: &str) -> OwnedHeaders {
@@ -73,7 +73,8 @@ fn signert_melding_med_traceparent_verifiseres() {
 #[test]
 fn signert_melding_uten_span_faar_timestamp_og_verifiseres() {
     let producer = SignedProducer::new(future_producer(), signer());
-    let before = Utc::now().timestamp_millis();
+    let before = i64::try_from(OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+        .expect("current time fits i64 milliseconds");
     let record = producer
         .prepare(FutureRecord::to("topic").key("key").payload("value"))
         .unwrap();
@@ -154,9 +155,7 @@ impl RecordInterceptor for AppendHeader {
             key: "x-custom",
             value: Some("verdi"),
         });
-        record
-            .headers(headers)
-            .timestamp(DateTime::<Utc>::UNIX_EPOCH.timestamp_millis() + 1)
+        record.headers(headers).timestamp(1)
     }
 }
 

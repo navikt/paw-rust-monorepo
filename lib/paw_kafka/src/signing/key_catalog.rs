@@ -12,7 +12,7 @@ use crate::signing::{
 ///     "2026-10-01T12:30:00Z", "2026-10-02T12:30:00Z")
 /// ```
 ///
-/// `revoked_after` and `recorded_at` are stored as `DateTime<Utc>`. `Revoked`
+/// `revoked_after` and `recorded_at` are stored as `OffsetDateTime`. `Revoked`
 /// is metadata only and is not enforced by verification. Retain historical keys.
 fn embedded_keys() -> Result<Vec<PublicKey>, KeyError> {
     Ok(vec![

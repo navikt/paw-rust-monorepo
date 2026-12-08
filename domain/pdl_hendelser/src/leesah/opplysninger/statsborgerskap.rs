@@ -1,7 +1,7 @@
 use avro_types::date::EpochDate;
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use time::Date;
 
 #[serde_as]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -9,9 +9,9 @@ use serde_with::serde_as;
 pub struct Statsborgerskap {
     pub land: String,
     #[serde_as(as = "Option<EpochDate>")]
-    pub gyldig_fom: Option<NaiveDate>,
+    pub gyldig_fom: Option<Date>,
     #[serde_as(as = "Option<EpochDate>")]
-    pub gyldig_tom: Option<NaiveDate>,
+    pub gyldig_tom: Option<Date>,
     #[serde_as(as = "Option<EpochDate>")]
-    pub bekreftelsesdato: Option<NaiveDate>,
+    pub bekreftelsesdato: Option<Date>,
 }

@@ -1,6 +1,6 @@
 use super::oppdater::PdlDataOppdatering;
 use anyhow::Result;
-use chrono::Utc;
+use time::OffsetDateTime;
 use tokio::{task::JoinHandle, time::sleep};
 
 pub fn start_pdl_oppdatering_task(
@@ -9,7 +9,9 @@ pub fn start_pdl_oppdatering_task(
 ) -> JoinHandle<Result<()>> {
     tokio::spawn(async move {
         loop {
-            let data_tilgjengelig = oppdatering.kjoer_oppdatering(Utc::now()).await?;
+            let data_tilgjengelig = oppdatering
+                .kjoer_oppdatering(OffsetDateTime::now_utc())
+                .await?;
             if !data_tilgjengelig {
                 sleep(intervall).await;
             }

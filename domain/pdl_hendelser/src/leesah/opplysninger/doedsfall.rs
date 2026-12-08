@@ -1,5 +1,4 @@
 use avro_types::date::EpochDate;
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
 
@@ -8,5 +7,5 @@ use serde_with::serde_as;
 #[serde(rename_all = "camelCase")]
 pub struct Doedsfall {
     #[serde_as(as = "Option<EpochDate>")]
-    pub doedsdato: Option<NaiveDate>,
+    pub doedsdato: Option<time::Date>,
 }

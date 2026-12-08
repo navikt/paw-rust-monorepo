@@ -2,10 +2,10 @@ use crate::model::dto::kontortilknytning::KontorType;
 use crate::model::dto::response::PagingResponse;
 use crate::model::parse::{EnumTypeParseError, enum_type_not_found};
 use crate::model::sort::SortOrder;
-use chrono::NaiveDate;
 use paw_error_handling::problem_details::ProblemDetails;
 use serde::{Deserialize, Serialize};
 use strum::{AsRefStr, EnumString};
+use time::Date;
 use types::identitetsnummer::Identitetsnummer;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, EnumString, AsRefStr)]
@@ -64,7 +64,8 @@ impl IdentitetsnummerQueryRequest {
 pub struct TilknyttetKontorQueryRequest {
     pub kontor_id: String,
     pub kontor_type: Option<KontorType>,
-    pub ledig_siden: Option<NaiveDate>,
+    #[serde(default, with = "::types::time::optional_date")]
+    pub ledig_siden: Option<Date>,
     pub paging: Option<PagingRequest>,
 }
 
@@ -223,5 +224,16 @@ mod tests {
             }
             _ => panic!("Wrong query"),
         }
+    }
+
+    #[test]
+    fn test_deserialize_tilknyttet_kontor_uten_ledig_siden() {
+        let json = r#"{"kontorId":"12345"}"#;
+
+        let query: TilknyttetKontorQueryRequest =
+            serde_json::from_str(json).expect("Mangler ledigSiden skal godtas");
+
+        assert_eq!(query.kontor_id, "12345");
+        assert!(query.ledig_siden.is_none());
     }
 }

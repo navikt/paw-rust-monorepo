@@ -32,7 +32,7 @@ paw_tilgangskontroll = { path = "../../lib/paw_tilgangskontroll" }
 paw_tilgangskontroll_v2_client = { path = "../../lib/paw_tilgangskontroll_v2_client" }
 
 sqlx = { workspace = true }
-chrono = { workspace = true }
+time = { workspace = true }
 uuid = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }

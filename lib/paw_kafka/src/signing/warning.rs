@@ -35,8 +35,11 @@ pub(crate) fn warning_message<M: Message>(error: &VerificationError, message: &M
             recorded_revocation,
             reference_time,
         }) => {
+            let not_valid_after = types::time::format_rfc3339(*not_valid_after);
+            let recorded_revocation = types::time::format_rfc3339(*recorded_revocation);
+            let reference_time = types::time::format_rfc3339(*reference_time);
             format!(
-                "[kafka-signing] Signeringsnøkkel-id='{key_id}' er tilbakekalt etter {not_valid_after:?}, tilbakekallingsdato registrert {recorded_revocation:?}, referansetidspunkt {reference_time:?} — topic={topic}, partition={partition}, offset={offset}, trace_id={trace_id}, traceparent={traceparent}"
+                "[kafka-signing] Signeringsnøkkel-id='{key_id}' er tilbakekalt etter {not_valid_after}, tilbakekallingsdato registrert {recorded_revocation}, referansetidspunkt {reference_time} — topic={topic}, partition={partition}, offset={offset}, trace_id={trace_id}, traceparent={traceparent}"
             )
         }
         VerificationError::Key(KeyError::MalformedKey) => {
@@ -113,6 +116,31 @@ mod tests {
                 &record
             ),
             "[kafka-signing] Ugyldig signatur for nøkkel-id='test-key' — topic=topic, partition=2, offset=42, trace_id=ukjent, traceparent=ukjent"
+        );
+    }
+
+    #[test]
+    fn key_revoked_warning_keeps_previous_chrono_debug_format() {
+        use time::macros::datetime;
+
+        let record = OwnedMessage::new(
+            None,
+            None,
+            "topic".into(),
+            Timestamp::CreateTime(1),
+            2,
+            42,
+            None,
+        );
+        let error = VerificationError::Key(KeyError::KeyRevoked {
+            key_id: "test-key",
+            not_valid_after: datetime!(2026-10-01 12:30:00.123 UTC),
+            recorded_revocation: datetime!(2026-10-02 12:30:00 UTC),
+            reference_time: datetime!(2026-10-03 00:00:00.000000001 UTC),
+        });
+        assert_eq!(
+            warning_message(&error, &record),
+            "[kafka-signing] Signeringsnøkkel-id='test-key' er tilbakekalt etter 2026-10-01T12:30:00.123Z, tilbakekallingsdato registrert 2026-10-02T12:30:00Z, referansetidspunkt 2026-10-03T00:00:00.000000001Z — topic=topic, partition=2, offset=42, trace_id=ukjent, traceparent=ukjent"
         );
     }
 

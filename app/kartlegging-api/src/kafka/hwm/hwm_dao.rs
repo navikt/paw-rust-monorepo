@@ -1,6 +1,6 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Postgres, Transaction};
+use time::OffsetDateTime;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, sqlx::Type)]
 #[sqlx(type_name = "VARCHAR")]
@@ -18,7 +18,7 @@ pub struct HwmWithStatusRow {
     pub partition: i32,
     pub hwm: i64,
     pub status: HwmStatus,
-    pub status_timestamp: DateTime<Utc>,
+    pub status_timestamp: OffsetDateTime,
 }
 
 pub async fn get_by_topic_partition(
@@ -178,6 +178,45 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn status_timestamp_hentes_via_get_og_find_by_status() {
+        let context = &init().await;
+        let mut tx = context.start_tx().await;
+        let expected_timestamp = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap()
+            + time::Duration::microseconds(123_456);
+
+        context
+            .insert_hwm_row(&mut tx, 1, "topic-timestamp", 0)
+            .await;
+        sqlx::query(
+            "UPDATE hwm SET status_timestamp = $1 WHERE version = $2 AND topic = $3 AND partition = $4",
+        )
+        .bind(expected_timestamp)
+        .bind(1_i16)
+        .bind("topic-timestamp")
+        .bind(0_i32)
+        .execute(&mut *tx)
+        .await
+        .expect("Kunne ikke sette testtidsstempel");
+
+        let by_topic = get_by_topic_partition(&mut tx, 1, "topic-timestamp", 0)
+            .await
+            .expect("Kunne ikke hente hwm")
+            .expect("Ingen hwm funnet");
+        assert_eq!(by_topic.status_timestamp, expected_timestamp);
+
+        let by_status = find_by_status(&mut tx, 1, HwmStatus::Active)
+            .await
+            .expect("Kunne ikke hente hwm");
+        let matching_row = by_status
+            .iter()
+            .find(|row| row.topic == "topic-timestamp")
+            .expect("topic-timestamp ikke funnet");
+        assert_eq!(matching_row.status_timestamp, expected_timestamp);
+
+        tx.commit().await.expect("Kunne ikke commit transaksjon");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

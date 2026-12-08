@@ -1,15 +1,15 @@
 use crate::domain::hendelse_logg_status::HendelseLoggStatus;
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HendelseLoggEntry {
     pub status: HendelseLoggStatus,
     pub melding: String,
-    pub tidspunkt: DateTime<Utc>,
+    pub tidspunkt: OffsetDateTime,
 }
 
 impl HendelseLoggEntry {
-    pub fn new(status: HendelseLoggStatus, melding: String, tidspunkt: DateTime<Utc>) -> Self {
+    pub fn new(status: HendelseLoggStatus, melding: String, tidspunkt: OffsetDateTime) -> Self {
         Self {
             status,
             melding,

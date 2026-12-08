@@ -63,9 +63,9 @@ mod tests {
     };
     use crate::model::dto::statistics::{LedighetStatistics, PeriodeStatistics};
     use crate::model::sort::SortOrder;
-    use chrono::DateTime;
     use paw_error_handling::problem_details::ProblemDetails;
     use serde_json::json;
+    use types::time::parse_rfc3339;
     use uuid::Uuid;
 
     fn spec() -> serde_json::Value {
@@ -186,47 +186,31 @@ mod tests {
             mellomnavn: None,
             etternavn: Some("Nordmann".to_string()),
             ledighetsperioder: vec![Ledighetsperiode {
-                ledig_siden: Some(
-                    DateTime::parse_from_rfc3339("2021-01-01T12:00:00.000Z")
-                        .unwrap()
-                        .to_utc(),
-                ),
+                ledig_siden: Some(parse_rfc3339("2021-01-01T12:00:00.000Z").unwrap()),
                 periode: Some(Periode {
                     id: Uuid::parse_str("069f40c9-c47c-4ee2-9105-bc87bdb58af2").unwrap(),
-                    startet: DateTime::parse_from_rfc3339("2021-01-01T12:00:00.000Z")
-                        .unwrap()
-                        .to_utc(),
+                    startet: parse_rfc3339("2021-01-01T12:00:00.000Z").unwrap(),
                     avsluttet: None,
                 }),
                 opplysninger: Some(Opplysninger {
                     id: Uuid::parse_str("47c4b16b-5d34-4658-9705-ab90e6d0db9b").unwrap(),
                     jobbsituasjon: vec![Jobbsituasjon::AkkuratFullfortUtdanning],
-                    tidspunkt: DateTime::parse_from_rfc3339("2021-01-01T12:00:00.000Z")
-                        .unwrap()
-                        .to_utc(),
+                    tidspunkt: parse_rfc3339("2021-01-01T12:00:00.000Z").unwrap(),
                 }),
                 profilering: Some(Profilering {
                     id: Uuid::parse_str("6d084994-d0b9-4466-9c1f-6126a3b3c2a8").unwrap(),
                     profilert_til: ProfilertTil::AntattGodeMuligheter,
-                    tidspunkt: DateTime::parse_from_rfc3339("2021-01-01T12:02:00.000Z")
-                        .unwrap()
-                        .to_utc(),
+                    tidspunkt: parse_rfc3339("2021-01-01T12:02:00.000Z").unwrap(),
                 }),
                 egenvurdering: Some(Egenvurdering {
                     id: Uuid::parse_str("7778ba2d-cbb5-4263-a49b-a4719821f0a5").unwrap(),
                     egenvurdert_til: ProfilertTil::OppgittHindringer,
-                    tidspunkt: DateTime::parse_from_rfc3339("2021-01-02T12:00:00.000Z")
-                        .unwrap()
-                        .to_utc(),
+                    tidspunkt: parse_rfc3339("2021-01-02T12:00:00.000Z").unwrap(),
                 }),
                 bekreftelse: Some(Bekreftelse {
                     id: Uuid::parse_str("d8672838-145e-44d1-9334-dc6a706fa85c").unwrap(),
-                    gjelder_fra: DateTime::parse_from_rfc3339("2021-01-01T12:00:00.000Z")
-                        .unwrap()
-                        .to_utc(),
-                    gjelder_til: DateTime::parse_from_rfc3339("2021-01-14T12:00:00.000Z")
-                        .unwrap()
-                        .to_utc(),
+                    gjelder_fra: parse_rfc3339("2021-01-01T12:00:00.000Z").unwrap(),
+                    gjelder_til: parse_rfc3339("2021-01-14T12:00:00.000Z").unwrap(),
                     har_jobbet: false,
                     vil_fortsette: true,
                     bekreftelsesloesning: Bekreftelsesloesning::Arbeidssoekerregisteret,
@@ -286,9 +270,7 @@ mod tests {
         LedighetsperiodeKompakt {
             periode_id: Uuid::parse_str("069f40c9-c47c-4ee2-9105-bc87bdb58af2").unwrap(),
             ledig_siden: None,
-            periode_startet: DateTime::parse_from_rfc3339("2021-01-01T12:00:00.000Z")
-                .unwrap()
-                .to_utc(),
+            periode_startet: parse_rfc3339("2021-01-01T12:00:00.000Z").unwrap(),
             periode_avsluttet: None,
             egenvurdert_til: None,
             bekreftelse_har_jobbet: None,
@@ -347,9 +329,7 @@ mod tests {
 
         let periode = Periode {
             id: Uuid::parse_str("069f40c9-c47c-4ee2-9105-bc87bdb58af2").unwrap(),
-            startet: DateTime::parse_from_rfc3339("2021-01-01T12:00:00.000Z")
-                .unwrap()
-                .to_utc(),
+            startet: parse_rfc3339("2021-01-01T12:00:00.000Z").unwrap(),
             avsluttet: None,
         };
         let instance = serde_json::to_value(&periode).unwrap();
@@ -404,14 +384,8 @@ mod tests {
             etternavn: Some("Nordmann".to_string()),
             ledighetsperioder: vec![LedighetsperiodeKompakt {
                 periode_id: Uuid::parse_str("069f40c9-c47c-4ee2-9105-bc87bdb58af2").unwrap(),
-                ledig_siden: Some(
-                    DateTime::parse_from_rfc3339("2021-01-01T12:00:00.000Z")
-                        .unwrap()
-                        .to_utc(),
-                ),
-                periode_startet: DateTime::parse_from_rfc3339("2021-01-01T12:00:00.000Z")
-                    .unwrap()
-                    .to_utc(),
+                ledig_siden: Some(parse_rfc3339("2021-01-01T12:00:00.000Z").unwrap()),
+                periode_startet: parse_rfc3339("2021-01-01T12:00:00.000Z").unwrap(),
                 periode_avsluttet: None,
                 egenvurdert_til: Some(ProfilertTil::OppgittHindringer),
                 bekreftelse_har_jobbet: Some(false),

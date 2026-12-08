@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::Serialize;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[serde_with::skip_serializing_none]
@@ -7,6 +7,8 @@ use uuid::Uuid;
 #[serde(rename_all = "camelCase")]
 pub struct Periode {
     pub id: Uuid,
-    pub startet: DateTime<Utc>,
-    pub avsluttet: Option<DateTime<Utc>>,
+    #[serde(with = "::types::time::utc")]
+    pub startet: OffsetDateTime,
+    #[serde(default, with = "::types::time::optional_utc")]
+    pub avsluttet: Option<OffsetDateTime>,
 }

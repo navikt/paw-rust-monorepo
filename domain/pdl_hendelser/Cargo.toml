@@ -12,7 +12,7 @@ paw_avro_serde = { path = "../../lib/paw_avro_serde", optional = true }
 
 serde = { workspace = true, features = ["derive"] }
 apache-avro = { workspace = true }
-chrono = { workspace = true, features = ["serde"] }
+time = { workspace = true }
 strum = { workspace = true }
 serde_with = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
@@ -20,6 +20,7 @@ thiserror = { workspace = true, optional = true }
 [dev-dependencies]
 test_data_generator = { path = "../../test/test_data_generator" }
 schema_registry_mock = { path = "../../test/schema_registry_mock" }
+serde_json = { workspace = true }
 
 uuid = { workspace = true, features = ["serde"] }
 mockito = { workspace = true }

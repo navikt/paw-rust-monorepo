@@ -64,11 +64,11 @@ async-trait = "0.1"
 axum = "0.8"
 axum-test = "21.1"
 base64 = "0.23"
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1.1.0", features = ["static"] }
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros", "large-dates"] }
 futures = "0.3"
 http-body-util = "0.1"
 log = "0.4"
-log4rs = "1.4.0"
 env_logger = "0.11"
 opentelemetry = { version = "0.33", features = ["trace"] }
 opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic", "trace"] }
@@ -80,7 +80,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde-env-field = "0.4.0"
 serde_json = "1.0"
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
-sqlx = { version = "0.9", features = ["postgres", "uuid", "runtime-tokio", "tls-rustls", "macros", "chrono", "json"] }
+sqlx = { version = "0.9", features = ["postgres", "uuid", "runtime-tokio", "tls-rustls", "macros", "time", "json"] }
 temp-env = "0.3.6"
 tokio = { version = "1.54", features = ["full"] }
 toml = "1"
@@ -93,7 +93,7 @@ tracing-test = "0.2.6"
 tracing-opentelemetry = "0.34"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json", "tracing-log"] }
 uuid = { version = "1", features = ["v4", "serde"] }
-utoipa = { version = "6", features = ["chrono", "uuid"] }
+utoipa = { version = "6", features = ["time", "uuid"] }
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 reqwest = { version = "0.13", features = ["json", "form"] }
 thiserror = "2.0"
@@ -105,7 +105,7 @@ apache-avro = "0.23"
 regex = "1"
 strum = { version = "0.28", features = ["derive"] }
 strum_macros = "0.28"
-serde_with = { version = "3", features = ["chrono"] }
+serde_with = { version = "3", features = ["time_0_3"] }
 utoipa-swagger-ui = { version = "10.0", features = ["axum"] }
 itertools = "0.15"
 maud = { version = "0.27", features = ["axum"] }

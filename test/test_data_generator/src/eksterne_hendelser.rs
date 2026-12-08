@@ -1,4 +1,3 @@
-use chrono::{DateTime, Duration, Utc};
 use eksterne_hendelser::bekreftelse::bekreftelse::Bekreftelse;
 use eksterne_hendelser::bekreftelse::paa_vegne_av::{Handling, PaaVegneAv};
 use eksterne_hendelser::bekreftelse::vo::bekreftelsesloesning::Bekreftelsesloesning;
@@ -24,7 +23,7 @@ use uuid::Uuid;
 pub fn create_dummy_start_periode(
     identitetsnummer: &str,
     periode_id: Uuid,
-    startet_tidspunkt: Option<DateTime<Utc>>,
+    startet_tidspunkt: Option<time::OffsetDateTime>,
 ) -> Periode {
     Periode {
         id: periode_id,
@@ -37,8 +36,8 @@ pub fn create_dummy_start_periode(
 pub fn create_dummy_avslutt_periode(
     identitetsnummer: &str,
     periode_id: Uuid,
-    startet_tidspunkt: Option<DateTime<Utc>>,
-    avsluttet_tidspunkt: Option<DateTime<Utc>>,
+    startet_tidspunkt: Option<time::OffsetDateTime>,
+    avsluttet_tidspunkt: Option<time::OffsetDateTime>,
 ) -> Periode {
     Periode {
         id: periode_id,
@@ -120,8 +119,8 @@ pub fn create_dummy_bekreftelse(
     identitetsnummer: &str,
     periode_id: Uuid,
     bekreftelse_id: Uuid,
-    gjelder_fra: Option<DateTime<Utc>>,
-    gjelder_til: Option<DateTime<Utc>>,
+    gjelder_fra: Option<time::OffsetDateTime>,
+    gjelder_til: Option<time::OffsetDateTime>,
     har_jobbet: bool,
     vil_fortsette: bool,
 ) -> Bekreftelse {
@@ -141,8 +140,8 @@ pub fn create_dummy_bekreftelse(
 
 pub fn create_dummy_svar(
     identitetsnummer: &str,
-    gjelder_fra: Option<DateTime<Utc>>,
-    gjelder_til: Option<DateTime<Utc>>,
+    gjelder_fra: Option<time::OffsetDateTime>,
+    gjelder_til: Option<time::OffsetDateTime>,
     har_jobbet: bool,
     vil_fortsette: bool,
 ) -> Svar {
@@ -163,8 +162,10 @@ pub fn create_dummy_start_paavegneav(
         periode_id,
         bekreftelsesloesning,
         handling: Handling::Start(Start {
-            interval_ms: Duration::days(14).num_milliseconds(),
-            grace_ms: Duration::days(8).num_milliseconds(),
+            interval_ms: i64::try_from(time::Duration::days(14).whole_milliseconds())
+                .expect("14 dager får plass i millisekunder som i64"),
+            grace_ms: i64::try_from(time::Duration::days(8).whole_milliseconds())
+                .expect("8 dager får plass i millisekunder som i64"),
         }),
     }
 }
@@ -182,7 +183,7 @@ pub fn create_dummy_stopp_paavegneav(
 
 pub fn create_dummy_main_metadata(
     identitetsnummer: &str,
-    tidspunkt: Option<DateTime<Utc>>,
+    tidspunkt: Option<time::OffsetDateTime>,
 ) -> MainMetadata {
     MainMetadata {
         tidspunkt: tidspunkt.unwrap_or(datetime_rfc3339("2026-01-01T12:00:00Z")),
@@ -195,7 +196,7 @@ pub fn create_dummy_main_metadata(
 
 pub fn create_dummy_bekreftelse_metadata(
     identitetsnummer: &str,
-    tidspunkt: Option<DateTime<Utc>>,
+    tidspunkt: Option<time::OffsetDateTime>,
 ) -> BekreftelseMetadata {
     BekreftelseMetadata {
         tidspunkt: tidspunkt.unwrap_or(datetime_rfc3339("2026-01-01T12:00:00Z")),
@@ -213,8 +214,6 @@ pub fn create_dummy_bruker(identitetsnummer: &str) -> Bruker {
     }
 }
 
-pub fn datetime_rfc3339(input: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(input)
-        .expect("timestamp should be valid RFC 3339")
-        .with_timezone(&Utc)
+pub fn datetime_rfc3339(input: &str) -> time::OffsetDateTime {
+    ::types::time::parse_rfc3339(input).expect("timestamp should be valid RFC 3339")
 }

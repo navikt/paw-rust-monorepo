@@ -1,8 +1,8 @@
 use crate::leesah::opplysninger::common::{KjoennType, Personnavn};
 use avro_types::date::EpochDate;
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use time::Date;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,8 +18,9 @@ pub struct ForelderBarnRelasjon {
 #[serde(rename_all = "camelCase")]
 pub struct RelatertBiPerson {
     pub navn: Personnavn,
+    #[serde(default)]
     #[serde_as(as = "Option<EpochDate>")]
-    pub foedselsdato: Option<NaiveDate>,
+    pub foedselsdato: Option<Date>,
     pub statsborgerskap: Option<String>,
     pub kjoenn: Option<KjoennType>,
 }
