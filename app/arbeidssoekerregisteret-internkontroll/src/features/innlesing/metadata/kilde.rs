@@ -1,8 +1,6 @@
 use std::str::FromStr;
 
 use eksterne_hendelser::bekreftelse::vo::bekreftelsesloesning::Bekreftelsesloesning;
-use rdkafka::Message;
-use rdkafka::message::{Headers, OwnedMessage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "kilde")]
@@ -52,7 +50,6 @@ impl Opphav {
         system: System::Arbeidssoekerregisteret,
     };
 
-
     pub fn bekreftelse(loesning: &Bekreftelsesloesning) -> Opphav {
         Opphav {
             kilde: Kilde::Bekreftelse,
@@ -97,26 +94,8 @@ pub(super) fn opphav_fra_hendelse(kilde: &str) -> Opphav {
     }
 }
 
-/// PaaVegneAv has no source in its payload, so the last `source` header is used.
-pub(super) fn opphav_fra_header(msg: &OwnedMessage) -> Opphav {
-    let loesning = msg
-        .headers()
-        .and_then(|headers| {
-            headers
-                .iter()
-                .filter(|header| header.key == "source")
-                .last()
-        })
-        .and_then(|header| header.value)
-        .map(|value| String::from_utf8_lossy(value).into_owned())
-        .and_then(|value| Bekreftelsesloesning::from_str(&value).ok())
-        .unwrap_or_default();
-    Opphav::bekreftelse(&loesning)
-}
-
 #[cfg(test)]
 mod tests {
-    use rdkafka::message::{Header, OwnedHeaders};
 
     use super::*;
 
@@ -152,31 +131,5 @@ mod tests {
         for (kilde, forventet) in tilfeller {
             assert_eq!(opphav_fra_hendelse(kilde), forventet, "{kilde}");
         }
-    }
-
-    #[test]
-    fn siste_source_header_gir_system() {
-        let headers = OwnedHeaders::new()
-            .insert(Header {
-                key: "source",
-                value: Some(b"ukjent"),
-            })
-            .insert(Header {
-                key: "source",
-                value: Some(b"dagpenger"),
-            });
-        let msg = OwnedMessage::new(
-            None,
-            None,
-            "topic".into(),
-            rdkafka::Timestamp::NotAvailable,
-            0,
-            0,
-            Some(headers),
-        );
-        assert_eq!(
-            opphav_fra_header(&msg),
-            opphav(Kilde::Bekreftelse, System::Dagpenger)
-        );
     }
 }

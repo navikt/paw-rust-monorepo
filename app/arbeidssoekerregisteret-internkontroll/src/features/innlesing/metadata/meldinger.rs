@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::features::innlesing::metadata::arbeidssoeker_id::ArbeidssoekerId;
-use crate::features::innlesing::metadata::kilde::{Opphav, opphav_fra_header, opphav_fra_hendelse};
+use crate::features::innlesing::metadata::kilde::{Opphav, opphav_fra_hendelse};
 use crate::features::innlesing::metadata::payload::Meldingstype;
 use crate::features::innlesing::metadata::utfoert::Utfoert;
 use bekreftelse_interne_hendelser::BekreftelseHendelse;
@@ -301,7 +301,11 @@ impl Dekodere {
                     Handling::Start(_) => Meldingstype::PaaVegneAvStart,
                     Handling::Stopp(_) => Meldingstype::PaaVegneAvStopp,
                 };
-                uten_arbeidssoeker(meldingstype, p.periode_id, opphav_fra_header(msg))
+                uten_arbeidssoeker(
+                    meldingstype,
+                    p.periode_id,
+                    Opphav::bekreftelse(&p.bekreftelsesloesning),
+                )
             }),
             Dekoder::Arbeidsmarkedstiltak => dekod_arbeidsmarkedstiltak(key, payload),
         })
