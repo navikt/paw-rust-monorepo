@@ -20,6 +20,7 @@ members = [
     "lib/paw_sqlx",
     "lib/paw_kafka",
     "lib/paw_team_logs",
+    "lib/paw_audit_logging",
     "lib/paw_avro_serde",
     "lib/paw_avro_datum_serde",
     "lib/nais_schema_registry",
