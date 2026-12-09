@@ -3018,6 +3018,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "paw_audit_logging"
+version = "0.1.0"
+dependencies = [
+ "rustls",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "paw_avro_datum_serde"
 version = "0.1.0"
 dependencies = [

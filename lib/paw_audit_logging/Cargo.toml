@@ -1,0 +1,8 @@
+[package]
+name = "paw_audit_logging"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+rustls = { workspace = true, features = ["tls12"] }
+thiserror = { workspace = true }
