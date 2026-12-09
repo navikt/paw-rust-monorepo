@@ -7,27 +7,12 @@ use std::{
 
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
 use thiserror::Error;
+use types::{identitetsnummer::Identitetsnummer, nav_ident::NavIdent};
 
 const HOST: &str = "audit.nais";
 const PORT: u16 = 6514;
 const TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_SYSLOG_BYTES: usize = 8_192;
-
-/// Identiteten til den som leser, ikke PDLs `aktorId`.
-#[derive(Clone, Copy)]
-pub struct AktorIdent<'a>(pub &'a str);
-
-#[derive(Clone, Copy)]
-pub struct SluttbrukerIdent<'a>(&'a str);
-
-impl<'a> SluttbrukerIdent<'a> {
-    pub fn new(ident: &'a str) -> Result<Self, AuditError> {
-        if ident.len() != 11 || !ident.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(AuditError::UgyldigSluttbrukerIdent);
-        }
-        Ok(Self(ident))
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub enum AuditEvent {
@@ -42,8 +27,6 @@ pub enum AuditEvent {
 pub enum AuditError {
     #[error("Ugyldig applikasjonsnavn for syslog")]
     UgyldigAppnavn,
-    #[error("Sluttbrukerident må ha 11 sifre")]
-    UgyldigSluttbrukerIdent,
     #[error("Maskinklokken er før Unix-epoken")]
     UgyldigKlokke,
     #[error("Sporingshendelsen er for stor")]
@@ -90,8 +73,8 @@ impl AuditLogger {
     pub fn audit_log(
         &self,
         melding: &str,
-        aktor_ident: AktorIdent<'_>,
-        sluttbruker_ident: SluttbrukerIdent<'_>,
+        aktor_ident: &NavIdent,
+        sluttbruker_ident: &Identitetsnummer,
     ) -> Result<(), AuditError> {
         self.audit_log_med_event(melding, aktor_ident, sluttbruker_ident, AuditEvent::Access)
     }
@@ -101,11 +84,15 @@ impl AuditLogger {
     pub fn audit_log_med_event(
         &self,
         melding: &str,
-        aktor_ident: AktorIdent<'_>,
-        sluttbruker_ident: SluttbrukerIdent<'_>,
+        aktor_ident: &NavIdent,
+        sluttbruker_ident: &Identitetsnummer,
         event: AuditEvent,
     ) -> Result<(), AuditError> {
-        if melding.len() + aktor_ident.0.len() + sluttbruker_ident.0.len() > MAX_SYSLOG_BYTES {
+        if melding.len()
+            + AsRef::<str>::as_ref(aktor_ident).len()
+            + AsRef::<str>::as_ref(sluttbruker_ident).len()
+            > MAX_SYSLOG_BYTES
+        {
             return Err(AuditError::MeldingForStor);
         }
         let end = SystemTime::now()
@@ -151,8 +138,8 @@ impl AuditLogger {
 fn format_cef(
     appnavn: &str,
     melding: &str,
-    aktor: AktorIdent<'_>,
-    sluttbruker: SluttbrukerIdent<'_>,
+    aktor: &NavIdent,
+    sluttbruker: &Identitetsnummer,
     event: AuditEvent,
     end: u128,
 ) -> String {
@@ -171,8 +158,8 @@ fn format_cef(
     };
     format!(
         "CEF:0|{appnavn}|AuditLogger|1.0|audit:{event}|Sporingslogg|INFO|suid={} duid={} end={end} msg={}",
-        escape(aktor.0),
-        escape(sluttbruker.0),
+        escape(aktor.as_ref()),
+        escape(sluttbruker.as_ref()),
         escape(melding)
     )
 }
@@ -191,11 +178,13 @@ mod tests {
 
     #[test]
     fn formaterer_kotlin_hendelse() {
+        let aktor = NavIdent::new("Z000000".to_owned());
+        let sluttbruker = Identitetsnummer::new("00000000000".to_owned()).unwrap();
         let cef = format_cef(
             "paw|poc",
             "Lest \\sti=x\n",
-            AktorIdent("Z000000"),
-            SluttbrukerIdent::new("00000000000").unwrap(),
+            &aktor,
+            &sluttbruker,
             AuditEvent::Access,
             42,
         );
@@ -218,14 +207,6 @@ mod tests {
         assert!(matches!(
             syslog_frame("pog", &"x".repeat(MAX_SYSLOG_BYTES)),
             Err(AuditError::MeldingForStor)
-        ));
-    }
-
-    #[test]
-    fn avviser_aktor_id_som_sluttbrukerident() {
-        assert!(matches!(
-            SluttbrukerIdent::new("0000000000000"),
-            Err(AuditError::UgyldigSluttbrukerIdent)
         ));
     }
 }
