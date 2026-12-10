@@ -38,8 +38,8 @@ use super::{
     hendelser::finn_hendelser,
     innhold::{InnholdFeil, hent_innhold},
     json::{
-        JsonFeil, avro_melding, json_melding, kontrollert_melding,
-        konverter_bekreftelse_tidspunkter,
+        JsonFeil, avro_melding, json_melding, konverter_bekreftelse_tidspunkter,
+        profilering_melding,
     },
     kafka_henting::{KafkaHentingFeil, Plassering, hent_fra_kafka},
     melding::{Melding, sorter},
@@ -298,7 +298,7 @@ pub async fn profileringer(
     let mut profileringer_json = Vec::with_capacity(profileringer.len());
     for ((melding, periode_id), innhold) in profileringer.iter().zip(&innhold_fra_kafka) {
         let json = kontroller_profilering(avro, melding, periode_id, innhold.as_deref()).await?;
-        profileringer_json.push(kontrollert_melding(json));
+        profileringer_json.push(profilering_melding(json));
     }
     let antall_profileringer = profileringer_json.len();
 
