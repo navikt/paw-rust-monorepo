@@ -47,9 +47,11 @@ use super::{
     person::{Person, PersonFeil, finn_person},
     profilering_kontroll::{ProfileringKontrollFeil, kontroller_profilering},
     profileringer::finn_profileringer,
+    sammenslaainger::SammenslaaingFeil,
     topics::{TopicFeil, Topicnavn, Topics, finn_topics},
     typer::Topic,
 };
+use crate::features::innlesing::metadata::record_metadata_id::RecordMetadataId;
 use types::arbeidssoeker_id::ArbeidssoekerId;
 
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +60,8 @@ pub enum UttrekkFeil {
     Topic(#[from] TopicFeil),
     #[error(transparent)]
     Person(#[from] PersonFeil),
+    #[error("melding {0} kan ikke leses")]
+    UlesbarMelding(RecordMetadataId),
     #[error(transparent)]
     Innhold(#[from] InnholdFeil),
     #[error(transparent)]
@@ -171,7 +175,14 @@ pub async fn lag_uttrekk(
     // Steg 0
     let topics = finn_topics(&mut *conn, topicnavn).await?;
     // Steg 1–2
-    let person = finn_person(&mut *conn, topics.hendelselogg, identitetsnummer).await?;
+    let person = finn_person(&mut *conn, topics.hendelselogg, identitetsnummer)
+        .await
+        .map_err(|feil| match feil {
+            PersonFeil::Sammenslaaing(SammenslaaingFeil::Ulesbar(id)) => {
+                UttrekkFeil::UlesbarMelding(id)
+            }
+            feil => UttrekkFeil::Person(feil),
+        })?;
     if person.arbeidssoeker_ider.is_empty() {
         return Ok(None);
     }
@@ -230,12 +241,12 @@ pub async fn hendelser(
     let mut meldinger = Vec::with_capacity(hendelser.len());
     for hendelse in &hendelser {
         let innhold = hent_innhold(&mut *conn, hendelse.id).await?;
-        meldinger.push(json_melding(innhold.as_deref()));
+        if let Some(melding) = json_melding(hendelse.id, innhold.as_deref())? {
+            meldinger.push(melding);
+        }
     }
-    let innhold = json!({
-        "hendelseslogg": { "meldinger": meldinger },
-    });
-    Ok((innhold, hendelser.len()))
+    let antall = meldinger.len();
+    Ok((json!({ "hendelseslogg": meldinger }), antall))
 }
 
 /// Steg 5. Returnerer innholdet i `bekreftelser.json` og antall meldinger.
@@ -255,10 +266,8 @@ pub async fn bekreftelser(
     for melding in &mut meldinger {
         konverter_bekreftelse_tidspunkter(melding);
     }
-    let innhold = json!({
-        "bekreftelser": { "meldinger": meldinger },
-    });
-    Ok((innhold, bekreftelser.len()))
+    let antall = meldinger.len();
+    Ok((json!({ "bekreftelser": meldinger }), antall))
 }
 
 /// Steg 6–9. Returnerer innholdet i `profileringer.json` og antall meldinger.
@@ -297,8 +306,11 @@ pub async fn profileringer(
     // Steg 9
     let mut profileringer_json = Vec::with_capacity(profileringer.len());
     for ((melding, periode_id), innhold) in profileringer.iter().zip(&innhold_fra_kafka) {
-        let json = kontroller_profilering(avro, melding, periode_id, innhold.as_deref()).await?;
-        profileringer_json.push(profilering_melding(json));
+        if let Some(json) =
+            kontroller_profilering(avro, melding, periode_id, innhold.as_deref()).await?
+        {
+            profileringer_json.push(profilering_melding(json));
+        }
     }
     let antall_profileringer = profileringer_json.len();
 
@@ -306,15 +318,12 @@ pub async fn profileringer(
     for melding in &mut egenvurderinger_json {
         konverter_egenvurdering_tidspunkter(melding);
     }
+    let antall_egenvurderinger = egenvurderinger_json.len();
     let innhold = json!({
-        "profileringer": {
-            "meldinger": profileringer_json,
-        },
-        "egenvurderinger": {
-            "meldinger": egenvurderinger_json,
-        },
+        "profileringer": profileringer_json,
+        "egenvurderinger": egenvurderinger_json,
     });
-    Ok((innhold, antall_profileringer + egenvurderinger.len()))
+    Ok((innhold, antall_profileringer + antall_egenvurderinger))
 }
 
 /// Henter innholdet for hver melding fra databasen og gjør Avro om til JSON.
@@ -326,7 +335,9 @@ async fn avro_meldinger(
     let mut json = Vec::with_capacity(meldinger.len());
     for melding in meldinger {
         let innhold = hent_innhold(&mut *conn, melding.id).await?;
-        json.push(avro_melding(avro, innhold.as_deref()).await?);
+        if let Some(verdi) = avro_melding(avro, melding.id, innhold.as_deref()).await? {
+            json.push(verdi);
+        }
     }
     Ok(json)
 }
@@ -340,9 +351,9 @@ mod tests {
     #[test]
     fn filer_pakkes_med_info_forst_og_doc_bare_i_hendelser() {
         let uttrekk = Uttrekk {
-            hendelser: json!({"hendelseslogg": {"meldinger": []}}),
-            bekreftelser: json!({"bekreftelser": {"meldinger": []}}),
-            profileringer: json!({"profileringer": {"meldinger": []}}),
+            hendelser: json!({"hendelseslogg": []}),
+            bekreftelser: json!({"bekreftelser": []}),
+            profileringer: json!({"profileringer": [], "egenvurderinger": []}),
             antall_meldinger: 0,
             generert: "tidspunkt".into(),
             identitetsnummer: "00000000000".into(),
@@ -370,7 +381,7 @@ mod tests {
                 assert!(tekst.contains("\n  },\n  \"doc\": {"));
                 assert!(
                     tekst.find("\n  \"doc\": {").unwrap()
-                        < tekst.find(&format!("\n  \"{innholdsblokk}\": {{")).unwrap()
+                        < tekst.find(&format!("\n  \"{innholdsblokk}\": [")).unwrap()
                 );
             }
         }

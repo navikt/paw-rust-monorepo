@@ -13,6 +13,7 @@ use arbeidssoekerregisteret_internkontroll::features::{
     innsyn::{
         arbeidssoeker_ider::finn_arbeidssoeker_ider,
         egenvurderinger::finn_egenvurderinger,
+        hendelser::finn_hendelser,
         http::InnsynState,
         innhold::{InnholdFeil, hent_innhold},
         kafka_henting::{KafkaHentingFeil, Plassering, hent_fra_kafka},
@@ -392,24 +393,20 @@ async fn hendelser_inkluderer_personens_meldinger_sortert_og_utelater_c() {
             .unwrap();
     assert_eq!(antall, 3);
 
-    let meldinger = dokument["hendelseslogg"]["meldinger"].as_array().unwrap();
+    let meldinger = dokument["hendelseslogg"].as_array().unwrap();
     assert_eq!(meldinger.len(), 3);
-    assert!(
-        meldinger
-            .iter()
-            .all(|melding| melding.get("melding").is_some())
-    );
+    assert!(meldinger.iter().all(Value::is_object));
     for melding in meldinger {
         for felt in ["partisjon", "offset", "kafkaTidspunkt"] {
             assert!(melding.get(felt).is_none(), "{felt} skal ikke være med");
         }
     }
-    assert_eq!(meldinger[0]["melding"]["identitetsnummer"], json!(B));
+    assert_eq!(meldinger[0]["identitetsnummer"], json!(B));
     assert_eq!(
-        meldinger[1]["melding"]["hendelseType"],
+        meldinger[1]["hendelseType"],
         json!("intern.v1.arbeidssoeker_id_flettet_inn")
     );
-    assert_eq!(meldinger[2]["melding"]["identitetsnummer"], json!(A));
+    assert_eq!(meldinger[2]["identitetsnummer"], json!(A));
     assert!(!serde_json::to_string(&dokument).unwrap().contains(C));
 
     assert!(dokument.get("bekreftelseHendelseslogg").is_none());
@@ -451,10 +448,10 @@ async fn bekreftelser_finner_avro_melding_for_personens_periode() {
             .await
             .unwrap();
     assert_eq!(antall, 1);
-    let meldinger = dokument["bekreftelser"]["meldinger"].as_array().unwrap();
+    let meldinger = dokument["bekreftelser"].as_array().unwrap();
     assert_eq!(meldinger.len(), 1);
-    assert_eq!(meldinger[0]["melding"]["periodeId"], json!(b_periode));
-    assert_ne!(meldinger[0]["melding"]["periodeId"], json!(c_periode));
+    assert_eq!(meldinger[0]["periodeId"], json!(b_periode));
+    assert_ne!(meldinger[0]["periodeId"], json!(c_periode));
 }
 
 #[tokio::test]
@@ -594,7 +591,7 @@ async fn zip_json_filer(
             assert!(innhold.contains("\n  },\n  \"doc\": {"));
             assert!(
                 innhold.find("\n  \"doc\": {").unwrap()
-                    < innhold.find("\n  \"hendelseslogg\": {").unwrap()
+                    < innhold.find("\n  \"hendelseslogg\": [").unwrap()
             );
             for hendelsestype in [
                 "intern.v1.startet",
@@ -799,6 +796,49 @@ async fn http_innsyn_avviser_skjema_fra_andre_nettsteder_foer_sporingslogg() {
 }
 
 #[tokio::test]
+async fn http_innsyn_uleselig_melding_gir_trygg_500_uten_zip() {
+    let app = TestApp::start().await;
+    seed_person(&app, Sammenslaaing::ArbeidssoekerIdFlettetInn).await;
+
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let mut conn = app.pool.acquire().await.unwrap();
+    let topics = finn_topics(&mut conn, &topicnavn).await.unwrap();
+    let person = finn_person(&mut conn, topics.hendelselogg, &identitetsnummer(B))
+        .await
+        .unwrap();
+    let arbeidssoeker_id = *person.arbeidssoeker_ider.iter().next().unwrap();
+    let id = finn_hendelser(&mut conn, topics.hendelselogg, arbeidssoeker_id)
+        .await
+        .unwrap()[0]
+        .id;
+    sqlx::query("UPDATE kafka_record SET record_value = $1 WHERE metadata_id = $2")
+        .bind(b"private unreadable payload".to_vec())
+        .bind(id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    let router = innsyn_router(
+        &app,
+        Arc::new(Kall::default()),
+        kafka_config("localhost:9092"),
+    );
+    let response = post(&router, "/stats/innsyn/uttrekk", B).await;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_ne!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/zip"
+    );
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    assert!(text.contains(&format!(
+        "Uttrekket ble ikke laget fordi en melding ikke kunne leses. Oppgi record_metadata_id {id} ved feilsøking."
+    )));
+    assert!(!text.contains("private unreadable payload"));
+}
+
+#[tokio::test]
 async fn kafka_henting_med_ny_tildeling_gir_aldri_forhaandshentede_meldinger() {
     // Etter første tildeling har librdkafka hentet mange meldinger etter
     // offseten inn i interne buffere. Ny tildeling på samme partisjon skal
@@ -933,6 +973,7 @@ async fn kafka_henting_kontrollerer_profilering_og_lager_zip_uttrekk() {
     let avkodet =
         kontroller_profilering(&avro, &lagret_profilering, &riktig_periode, Some(&payload))
             .await
+            .unwrap()
             .unwrap();
     assert_eq!(avkodet["periodeId"], json!(b_periode));
 
@@ -941,9 +982,15 @@ async fn kafka_henting_kontrollerer_profilering_og_lager_zip_uttrekk() {
         kontroller_profilering(&avro, &lagret_profilering, &annen_periode, Some(&payload)).await,
         Err(ProfileringKontrollFeil::AnnenPeriode { .. })
     ));
+    assert_eq!(
+        kontroller_profilering(&avro, &lagret_profilering, &riktig_periode, None)
+            .await
+            .unwrap(),
+        None
+    );
     assert!(matches!(
-        kontroller_profilering(&avro, &lagret_profilering, &riktig_periode, None).await,
-        Err(ProfileringKontrollFeil::Tom { .. })
+        kontroller_profilering(&avro, &lagret_profilering, &riktig_periode, Some(&[])).await,
+        Err(ProfileringKontrollFeil::Ulesbar(id)) if id == RecordMetadataId::new(0)
     ));
 
     let egenvurdering = create_dummy_egenvurdering(B, b_periode, profilering.id, Uuid::new_v4());
@@ -963,18 +1010,18 @@ async fn kafka_henting_kontrollerer_profilering_og_lager_zip_uttrekk() {
     .unwrap()
     .unwrap();
     assert_eq!(
-        uttrekk.profileringer["profileringer"]["meldinger"][0]["melding"]["periodeId"],
+        uttrekk.profileringer["profileringer"][0]["periodeId"],
         json!(b_periode)
     );
     assert_eq!(
-        uttrekk.profileringer["egenvurderinger"]["meldinger"]
+        uttrekk.profileringer["egenvurderinger"]
             .as_array()
             .unwrap()
             .len(),
         1
     );
     assert_eq!(
-        uttrekk.profileringer["egenvurderinger"]["meldinger"][0]["melding"]["periodeId"],
+        uttrekk.profileringer["egenvurderinger"][0]["periodeId"],
         json!(b_periode)
     );
 
@@ -984,11 +1031,11 @@ async fn kafka_henting_kontrollerer_profilering_og_lager_zip_uttrekk() {
     assert_innsyn_filename(&response);
     let filer = zip_json_filer(response).await;
     assert_eq!(
-        filer["profileringer.json"]["profileringer"]["meldinger"][0]["melding"]["periodeId"],
+        filer["profileringer.json"]["profileringer"][0]["periodeId"],
         json!(b_periode)
     );
     assert_eq!(
-        filer["profileringer.json"]["egenvurderinger"]["meldinger"]
+        filer["profileringer.json"]["egenvurderinger"]
             .as_array()
             .unwrap()
             .len(),

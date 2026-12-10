@@ -138,7 +138,6 @@ version = "0.1.0"
 dependencies = [
  "apache-avro",
  "axum",
- "base64 0.23.1",
  "bekreftelse_interne_hendelser",
  "eksterne_hendelser",
  "interne_hendelser",
