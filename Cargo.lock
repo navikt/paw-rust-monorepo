@@ -158,7 +158,6 @@ dependencies = [
  "postgres_testcontainer",
  "rdkafka",
  "reqwest 0.13.5",
- "rustls",
  "schema_registry_converter",
  "schema_registry_mock",
  "serde",
@@ -3025,8 +3024,8 @@ dependencies = [
 name = "paw_audit_logging"
 version = "0.1.0"
 dependencies = [
- "rustls",
  "thiserror 2.0.21",
+ "time",
  "types",
 ]
 

@@ -54,6 +54,7 @@ use rdkafka::{
 use schema_registry_converter::async_impl::avro::AvroDecoder;
 use serde_env_field::EnvField;
 use serde_json::{Value, json};
+use sqlx::postgres::PgPoolOptions;
 use test_data_generator::eksterne_hendelser::{
     create_dummy_bekreftelse, create_dummy_egenvurdering, create_dummy_profilering,
     create_dummy_start_periode,
@@ -553,13 +554,22 @@ fn kafka_config(brokers: &str) -> KafkaConfig {
 }
 
 fn innsyn_router(app: &TestApp, sporingslogg: Arc<Kall>, kafka_config: KafkaConfig) -> Router {
+    innsyn_router_med_pool(app, app.pool.clone(), sporingslogg, kafka_config)
+}
+
+fn innsyn_router_med_pool(
+    app: &TestApp,
+    innsyn_pool: sqlx::PgPool,
+    sporingslogg: Arc<Kall>,
+    kafka_config: KafkaConfig,
+) -> Router {
     routes(
         VisState {
             pg_pool: app.pool.clone(),
             hwm_version: 1,
             kafka_viewer: None,
             innsyn: Some(InnsynState {
-                pg_pool: app.pool.clone(),
+                pg_pool: innsyn_pool,
                 topicnavn: Topicnavn::for_miljo(&RuntimeEnv::Local),
                 avro: Arc::new(AvroDecoder::new(app.sr_settings.clone())),
                 kafka_config,
@@ -674,14 +684,18 @@ async fn http_innsyn_validerer_sporingslogg_og_lager_nedlastinger() {
         feiler: true,
         ..Default::default()
     });
-    let router = innsyn_router(
+    let innsyn_pool =
+        PgPoolOptions::new().connect_lazy_with(app.pool.connect_options().as_ref().clone());
+    let router = innsyn_router_med_pool(
         &app,
+        innsyn_pool.clone(),
         feilende_sporingslogg.clone(),
         kafka_config("localhost:9092"),
     );
     let response = post(&router, "/stats/innsyn/uttrekk", B).await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(feilende_sporingslogg.meldinger.lock().unwrap().len(), 1);
+    assert_eq!(innsyn_pool.size(), 0);
 
     let ugyldig_sporingslogg = Arc::new(Kall::default());
     let router = innsyn_router(
