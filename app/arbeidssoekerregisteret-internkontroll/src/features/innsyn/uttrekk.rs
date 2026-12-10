@@ -39,7 +39,7 @@ use super::{
     innhold::{InnholdFeil, hent_innhold},
     json::{
         JsonFeil, avro_melding, json_melding, konverter_bekreftelse_tidspunkter,
-        profilering_melding,
+        konverter_egenvurdering_tidspunkter, profilering_melding,
     },
     kafka_henting::{KafkaHentingFeil, Plassering, hent_fra_kafka},
     melding::{Melding, sorter},
@@ -302,7 +302,10 @@ pub async fn profileringer(
     }
     let antall_profileringer = profileringer_json.len();
 
-    let egenvurderinger_json = avro_meldinger(&mut *conn, avro, &egenvurderinger).await?;
+    let mut egenvurderinger_json = avro_meldinger(&mut *conn, avro, &egenvurderinger).await?;
+    for melding in &mut egenvurderinger_json {
+        konverter_egenvurdering_tidspunkter(melding);
+    }
     let innhold = json!({
         "profileringer": {
             "topic": topics.profilering.navn,

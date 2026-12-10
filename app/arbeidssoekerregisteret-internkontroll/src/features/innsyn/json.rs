@@ -49,12 +49,12 @@ pub async fn avro_melding(avro: &AvroDecoder, innhold: Option<&[u8]>) -> Result<
 /// Innhold som allerede er kontrollert og gjort om til JSON, som profileringer
 /// hentet fra Kafka. Formaterer profileringens Avro-tidspunkter før eksport.
 pub fn profilering_melding(mut innhold: Value) -> Value {
-    konverter_profilering_tidspunkter(&mut innhold);
+    konverter_innsendt_tidspunkter(&mut innhold);
     element(Some(Ok(innhold)))
 }
 
-/// Formaterer profileringens Avro-tidspunkter i rå JSON.
-pub fn konverter_profilering_tidspunkter(melding: &mut Value) {
+/// Formaterer `sendtInnAv`-tidspunktene i rå JSON.
+pub fn konverter_innsendt_tidspunkter(melding: &mut Value) {
     for path in [
         &["sendtInnAv", "tidspunkt"][..],
         &["sendtInnAv", "tidspunktFraKilde", "tidspunkt"][..],
@@ -66,6 +66,13 @@ pub fn konverter_profilering_tidspunkter(melding: &mut Value) {
             continue;
         };
         konverter_unix_millis_felt(tidspunkt);
+    }
+}
+
+/// Formaterer tidspunktene i en egenvurdering etter at Avro-meldingen er pakket.
+pub fn konverter_egenvurdering_tidspunkter(melding: &mut Value) {
+    if let Some(innhold) = melding.get_mut("melding") {
+        konverter_innsendt_tidspunkter(innhold);
     }
 }
 
@@ -347,6 +354,44 @@ mod tests {
             json!(1749143865741_i64)
         );
         assert_eq!(verdi["melding"]["annet"], json!(1749143865741_i64));
+    }
+
+    #[test]
+    fn egenvurdering_tidspunkter_formateres_i_wrappet_melding() {
+        let mut verdi = element(Some(Ok(json!({
+            "sendtInnAv": {
+                "tidspunkt": 1749143865741_i64,
+                "tidspunktFraKilde": { "tidspunkt": null },
+                "annet": 1749143865741_i64
+            },
+            "annet": 1749143865741_i64
+        }))));
+
+        konverter_egenvurdering_tidspunkter(&mut verdi);
+
+        assert_eq!(
+            verdi["melding"]["sendtInnAv"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+        assert_eq!(
+            verdi["melding"]["sendtInnAv"]["tidspunktFraKilde"]["tidspunkt"],
+            Value::Null
+        );
+        assert_eq!(
+            verdi["melding"]["sendtInnAv"]["annet"],
+            json!(1749143865741_i64)
+        );
+        assert_eq!(verdi["melding"]["annet"], json!(1749143865741_i64));
+
+        let mut tombstone = element(None);
+        konverter_egenvurdering_tidspunkter(&mut tombstone);
+        assert_eq!(
+            tombstone,
+            json!({
+                "melding": null,
+                "merknad": "Meldingen var tom (tombstone)."
+            })
+        );
     }
 
     #[test]
