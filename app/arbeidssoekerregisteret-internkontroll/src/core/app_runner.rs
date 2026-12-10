@@ -7,6 +7,7 @@ use paw_kafka::hwm::{
     stream::{stream_config::PawKafkaStreamConfig, stream_wrapper::PawKafkaConsumerStream},
 };
 use paw_rust_base::await_signal::await_signal;
+use schema_registry_converter::async_impl::avro::AvroDecoder;
 use tokio::sync::mpsc;
 use tracing::info;
 
@@ -17,6 +18,7 @@ use crate::features::innlesing::metadata::meldinger::Dekodere;
 use crate::features::innlesing::schema_registry::create_schema_registry_settings;
 use crate::features::innlesing::topic::{load_topic_ids, register_topics};
 use crate::features::innlesing::topic_catalog::subscribed_topics;
+use crate::features::innsyn::{http::InnsynState, sporingslogg, topics::Topicnavn};
 use crate::features::regler::kjoring::spawn_regelkjoring;
 use crate::features::regler::regel::{alle_regler, registrer_regler};
 use crate::features::visualisering::{self, VisState, kafka_viewer::KafkaViewerLenker};
@@ -24,10 +26,19 @@ use crate::features::visualisering::{self, VisState, kafka_viewer::KafkaViewerLe
 pub async fn run_app(app_context: AppContext) -> Result<(), Box<dyn Error>> {
     let subscribed_topics = subscribed_topics(app_context.runtime_env.clone());
     let topics = subscribed_topics.topic_names();
+    let sr_settings = create_schema_registry_settings(&app_context.runtime_env)?;
+    let innsyn = InnsynState {
+        pg_pool: app_context.pg_pool.clone(),
+        topicnavn: Topicnavn::for_miljo(&app_context.runtime_env),
+        avro: Arc::new(AvroDecoder::new(sr_settings.clone())),
+        kafka_config: app_context.kafka_config.clone(),
+        sporingslogg: sporingslogg::fra_miljo(),
+    };
     let vis_state = VisState {
         pg_pool: app_context.pg_pool.clone(),
         hwm_version: *app_context.kafka_config.hwm_version,
         kafka_viewer: KafkaViewerLenker::for_miljo(&app_context.runtime_env, topics.clone()),
+        innsyn: Some(innsyn),
     };
     let http_routes = paw_observability::server::routes(app_context.app_state.clone()).merge(
         visualisering::routes(vis_state, app_context.auth_state.clone()),
@@ -43,10 +54,7 @@ pub async fn run_app(app_context: AppContext) -> Result<(), Box<dyn Error>> {
     let (topic_update_sender, topic_update_receiver) =
         mpsc::unbounded_channel::<TopicPartitionUpdate>();
     let signing_required_from = subscribed_topics.signing_required_catalog();
-    let dekodere = Dekodere::new(
-        subscribed_topics.topic_names_mapping(),
-        create_schema_registry_settings(&app_context.runtime_env)?,
-    );
+    let dekodere = Dekodere::new(subscribed_topics.topic_names_mapping(), sr_settings);
     let topic_priorities = subscribed_topics.get_topic_priority_list();
     let stream_config =
         PawKafkaStreamConfig::from_kafka_config(&app_context.kafka_config, topic_priorities)?;

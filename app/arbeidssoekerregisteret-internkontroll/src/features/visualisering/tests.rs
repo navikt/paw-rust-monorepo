@@ -15,6 +15,11 @@ use paw_oauth2_resource_server::oauth2::{
 use tower::ServiceExt;
 
 use super::{VisState, routes};
+use crate::features::innsyn::{http::InnsynState, sporingslogg::Sporingslogg, topics::Topicnavn};
+use paw_kafka::kafka_config::KafkaConfig;
+use paw_rust_base::env::RuntimeEnv;
+use schema_registry_converter::async_impl::{avro::AvroDecoder, schema_registry::SrSettings};
+use types::{identitetsnummer::Identitetsnummer, nav_ident::NavIdent};
 
 const NOKKEL: &str = "test-hemmelighet-som-bare-brukes-i-tester";
 const UTSTEDER: &str = "https://issuer.invalid";
@@ -40,6 +45,30 @@ fn state() -> VisState {
             .unwrap(),
         hwm_version: 1,
         kafka_viewer: None,
+        innsyn: Some(innsyn_state()),
+    }
+}
+
+/// Sporingslogg som feiler testen om den brukes: auth skal avvise før handleren.
+struct SkalIkkeBrukes;
+
+impl Sporingslogg for SkalIkkeBrukes {
+    fn logg_blokkerende(&self, _: &str, _: &NavIdent, _: &Identitetsnummer) -> Result<(), String> {
+        panic!("sporingsloggen skal ikke nås uten gyldig token")
+    }
+}
+
+fn innsyn_state() -> InnsynState {
+    InnsynState {
+        pg_pool: sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://unused:unused@localhost/unused")
+            .unwrap(),
+        topicnavn: Topicnavn::for_miljo(&RuntimeEnv::Local),
+        avro: Arc::new(AvroDecoder::new(SrSettings::new(
+            "http://unused.invalid".to_owned(),
+        ))),
+        kafka_config: KafkaConfig::new("unused", "PLAINTEXT"),
+        sporingslogg: Arc::new(SkalIkkeBrukes),
     }
 }
 
@@ -228,5 +257,50 @@ async fn ugyldig_tema_avvises() {
         let response = post_tema(&app, body, None).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body:?}");
         assert!(response.headers().get(header::SET_COOKIE).is_none());
+    }
+}
+
+const INNSYN_RUTER: &[&str] = &["/stats/innsyn/uttrekk"];
+
+async fn post_innsyn(app: &Router, sti: &str, token: Option<&str>) -> axum::response::Response {
+    let mut req =
+        Request::post(sti).header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(token) = token {
+        req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    app.clone()
+        .oneshot(
+            req.body(Body::from("identitetsnummer=12345678901&aarsak=PAW-1"))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn innsyn_krever_nav_ansatt() {
+    let app = routes(state(), Some(auth_state()));
+    for sti in INNSYN_RUTER {
+        for token in [None, Some("ugyldig")] {
+            let response = post_innsyn(&app, sti, token).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::UNAUTHORIZED,
+                "{sti} {token:?}"
+            );
+        }
+        let response = post_innsyn(&app, sti, Some(&system_token())).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{sti}");
+    }
+}
+
+#[tokio::test]
+async fn innsyn_uten_innlogget_ansatt_avvises_foer_sporingslogg() {
+    // Uten auth-lag (som i tester) finnes ingen NAV-ident. Da skal svaret
+    // være 403 uten at sporingsloggen eller databasen brukes.
+    let app = routes(state(), None);
+    for sti in INNSYN_RUTER {
+        let response = post_innsyn(&app, sti, None).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{sti}");
     }
 }

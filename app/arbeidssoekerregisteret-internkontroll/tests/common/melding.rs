@@ -8,7 +8,11 @@
 //!     .await;
 //! ```
 
-use eksterne_hendelser::periode::Periode;
+use bekreftelse_interne_hendelser::BekreftelseHendelse;
+use eksterne_hendelser::{
+    bekreftelse::bekreftelse::Bekreftelse, egenvurdering::Egenvurdering, periode::Periode,
+    profilering::Profilering,
+};
 use interne_hendelser::{Avsluttet, InterneHendelser};
 use paw_kafka::topics::Topic;
 use paw_test::hendelse_builder::StartetBuilder;
@@ -34,6 +38,24 @@ impl Innhold for StartetBuilder {
     }
 }
 
+impl Innhold for InterneHendelser {
+    fn topic(&self) -> Topic {
+        Topic::Hendelselogg
+    }
+    async fn payload(&self, _: &SrSettings) -> Vec<u8> {
+        serde_json::to_vec(self).unwrap()
+    }
+}
+
+impl Innhold for BekreftelseHendelse {
+    fn topic(&self) -> Topic {
+        Topic::BekreftelseHendelseLogg
+    }
+    async fn payload(&self, _: &SrSettings) -> Vec<u8> {
+        serde_json::to_vec(self).unwrap()
+    }
+}
+
 impl Innhold for Avsluttet {
     fn topic(&self) -> Topic {
         Topic::Hendelselogg
@@ -47,6 +69,39 @@ impl Innhold for Avsluttet {
 impl Innhold for Periode {
     fn topic(&self) -> Topic {
         Topic::Periode
+    }
+    async fn payload(&self, sr: &SrSettings) -> Vec<u8> {
+        AvroGenerator::new(sr.clone())
+            .create_avro_payload(topic_navn(&self.topic()), self.clone())
+            .await
+    }
+}
+
+impl Innhold for Bekreftelse {
+    fn topic(&self) -> Topic {
+        Topic::Bekreftelse
+    }
+    async fn payload(&self, sr: &SrSettings) -> Vec<u8> {
+        AvroGenerator::new(sr.clone())
+            .create_avro_payload(topic_navn(&self.topic()), self.clone())
+            .await
+    }
+}
+
+impl Innhold for Profilering {
+    fn topic(&self) -> Topic {
+        Topic::Profilering
+    }
+    async fn payload(&self, sr: &SrSettings) -> Vec<u8> {
+        AvroGenerator::new(sr.clone())
+            .create_avro_payload(topic_navn(&self.topic()), self.clone())
+            .await
+    }
+}
+
+impl Innhold for Egenvurdering {
+    fn topic(&self) -> Topic {
+        Topic::Egenvurdering
     }
     async fn payload(&self, sr: &SrSettings) -> Vec<u8> {
         AvroGenerator::new(sr.clone())
