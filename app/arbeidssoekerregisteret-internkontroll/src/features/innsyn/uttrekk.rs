@@ -233,7 +233,7 @@ pub async fn hendelser(
         meldinger.push(json_melding(innhold.as_deref()));
     }
     let innhold = json!({
-        "hendelseslogg": { "topic": hendelselogg.navn, "meldinger": meldinger },
+        "hendelseslogg": { "meldinger": meldinger },
     });
     Ok((innhold, hendelser.len()))
 }
@@ -256,7 +256,7 @@ pub async fn bekreftelser(
         konverter_bekreftelse_tidspunkter(melding);
     }
     let innhold = json!({
-        "bekreftelser": { "topic": bekreftelse.navn, "meldinger": meldinger },
+        "bekreftelser": { "meldinger": meldinger },
     });
     Ok((innhold, bekreftelser.len()))
 }
@@ -308,11 +308,9 @@ pub async fn profileringer(
     }
     let innhold = json!({
         "profileringer": {
-            "topic": topics.profilering.navn,
             "meldinger": profileringer_json,
         },
         "egenvurderinger": {
-            "topic": topics.egenvurdering.navn,
             "meldinger": egenvurderinger_json,
         },
     });
