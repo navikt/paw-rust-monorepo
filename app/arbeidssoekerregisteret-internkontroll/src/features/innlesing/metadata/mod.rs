@@ -1,4 +1,3 @@
-pub mod arbeidssoeker_id;
 pub mod kilde;
 pub mod meldinger;
 pub mod payload;

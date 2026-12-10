@@ -1,7 +1,7 @@
 use fmt::Display;
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ArbeidssoekerId(pub i64);
 
 impl From<i64> for ArbeidssoekerId {
