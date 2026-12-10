@@ -62,9 +62,37 @@ Før internkontroll eventuelt erstatter backupen, må vi avklare hvilke topics s
 
 ## Visualisering
 
-Appen har en enkel nettside under `/stats`, med nøkkeltall øverst og fanene Oversikt, Funn, Signatur og Trace. Siden lages på serveren med Maud, som escaper all tekst og sjekker HTML-syntaksen ved kompilering. Siden virker uten JavaScript. Et lite eget skript, `static/oppdater.js`, henter nye tall hvert 30. sekund fra `/stats/fragment/…`. Siden viser ikke `periode_id` eller `arbeidssoeker_id`, og derfor logges bare visning av hele siden. Skal vi vise sensitive data, må de ligge bak egne endepunkter med detaljert logging.
+Appen har en enkel nettside under `/stats`, med nøkkeltall øverst og fanene Oversikt, Funn, Signatur, Trace og Innsyn. Siden lages på serveren med Maud, som escaper all tekst og sjekker HTML-syntaksen ved kompilering. Siden virker uten JavaScript. Et lite eget skript, `static/oppdater.js`, henter nye tall hvert 30. sekund fra `/stats/fragment/…`. Siden viser ikke `periode_id` eller `arbeidssoeker_id`, og derfor logges bare visning av hele siden. Skal vi vise sensitive data, må de ligge bak egne endepunkter med detaljert logging.
 
 Bare Nav-ansatte i teamets AD-gruppe får tilgang. Nais begrenser hvem som får token, Wonderwall logger inn brukeren, og appen validerer tokenet og avviser systemtokens. Når appen bygges med featuren `local`, kjører siden uten innlogging: `cargo run --no-default-features --features local`.
+
+## Innsyn
+
+Fanen Innsyn lager uttrekk av alt registeret har om en person, for eksempel når personen ber om innsyn etter personvernforordningen artikkel 15. Du oppgir identitetsnummeret og laster ned én zip-fil med `hendelser.json`, `bekreftelser.json` og `profileringer.json`.
+
+Uttrekket leser bare fra fire topics: hendelsesloggen, bekreftelser, profileringer og egenvurderinger. Koden ligger i `src/features/innsyn`, med ett steg per fil og én enkel SQL-spørring mot én tabell per steg:
+
+0. Topicnavn til topic-ID (`topics.rs`).
+1. Identitetsnummer til arbeidssøker-ID-er (`arbeidssoeker_ider.rs`).
+2. Arbeidssøker-ID til identitetsnumre (`identitetsnumre.rs`), også fra sammenslåingshendelser (`sammenslaainger.rs`). `person.rs` gjentar steg 1 og 2 til det ikke kommer nye.
+3. Identitetsnummer til periode-ID-er, fra startet-hendelsene (`perioder.rs`).
+4. Arbeidssøker-ID til hendelser (`hendelser.rs`).
+5. Periode-ID til bekreftelser (`bekreftelser.rs`).
+6. Periode-ID til profileringer (`profileringer.rs`). Appen lagrer ikke innholdet i profileringer.
+7. Periode-ID til egenvurderinger (`egenvurderinger.rs`).
+8. Partisjon og offset til profileringen, hentet fra Kafka (`kafka_henting.rs`). Gir Kafka en annen offset enn den vi ba om, stopper uttrekket.
+9. Profileringen kontrolleres mot periode-ID-en før den tas med (`profilering_kontroll.rs`).
+
+Innholdet i hendelser, bekreftelser og egenvurderinger hentes fra `kafka_record` i `innhold.rs`. Identitetsnumrene, arbeidssøker-ID-ene og periode-ID-ene stegene fant, står øverst i hver fil, så du kan kontrollere dem. Alle feil stopper hele uttrekket, så du får aldri en fil som mangler noe.
+
+Du oppgir også en årsak, for eksempel en Jira-sak eller et saksnummer. Uttrekket trenger ikke gjelde en innsynsbegjæring. Appen skriver hvert uttrekk til sporingsloggen (`audit.nais`) med NAV-identen din, identitetsnummeret og meldingen «Uttrekk av data: <årsak>» før den henter noe. Feiler sporingsloggen, stopper uttrekket med en feilside.
+
+Årsaken står i meldingsfeltet i sporingsloggen, som ikke skal inneholde personopplysninger. Appen avviser derfor årsaker som er tomme, lengre enn 200 tegn, har kontrolltegn eller har 11 sifre på rad (`aarsak.rs`). Identitetsnummeret sendes med POST og står ikke i URL-en, filnavnet eller applikasjonsloggen.
+
+Kjente begrensninger:
+
+- Søk med personens gjeldende identitetsnummer. Appen lagrer en sammenslåing på arbeidssøker-ID-en personen ble flyttet til. Et søk på et identitetsnummer fra den gamle ID-en finner derfor ikke den nye.
+- Meldinger med innhold som ikke kunne leses ved innlesing, har ingen arbeidssøker-ID eller periode-ID og kommer ikke med.
 
 ## Grenser for integritetskontrollen
 

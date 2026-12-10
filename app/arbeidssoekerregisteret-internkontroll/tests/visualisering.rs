@@ -70,6 +70,7 @@ async fn app_med_data() -> (TestApp, Router) {
             pg_pool: app.pool.clone(),
             hwm_version: 1,
             kafka_viewer: None,
+            innsyn: None,
         },
         None,
     );
@@ -215,6 +216,7 @@ mod funndetaljer {
                 pg_pool: app.pool.clone(),
                 hwm_version: 1,
                 kafka_viewer: None,
+                innsyn: None,
             },
             None,
         );

@@ -14,6 +14,7 @@ paw_rust_base = { path = "../../lib/paw_rust_base" }
 types = { path = "../../domain/types" }
 paw_kafka = { path = "../../lib/paw_kafka", features = ["hwm", "signing"] }
 paw_sqlx = { path = "../../lib/paw_sqlx" }
+paw_audit_logging = { path = "../../lib/paw_audit_logging" }
 interne_hendelser = { path = "../../domain/interne_hendelser" }
 bekreftelse_interne_hendelser = { path = "../../domain/bekreftelse_interne_hendelser" }
 eksterne_hendelser = { path = "../../domain/eksterne_hendelser" }
@@ -38,10 +39,13 @@ maud = { workspace = true }
 paw_oauth2_resource_server = { path = "../../lib/paw_oauth2_resource_server" }
 oauth2 = { path = "../../domain/oauth2" }
 reqwest = { workspace = true }
+rustls = { workspace = true }
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 tower-http = { workspace = true, features = ["set-header"] }
 
 [dev-dependencies]
 testcontainers = { workspace = true }
+kafka_broker_testcontainer = { path = "../../test/kafka_broker_testcontainer" }
 postgres_testcontainer = { path = "../../test/postgres_testcontainer" }
 schema_registry_mock = { path = "../../test/schema_registry_mock" }
 test_data_generator = { path = "../../test/test_data_generator" }

@@ -11,7 +11,7 @@
 pub mod auth;
 mod detaljer;
 mod faner;
-mod html;
+pub(crate) mod html;
 pub mod kafka_viewer;
 mod pseudonym;
 mod sikkerhet;
@@ -33,6 +33,7 @@ use paw_oauth2_resource_server::oauth2::{middleware::oauth2_server_layer, state:
 use sqlx::{PgConnection, PgPool};
 
 use crate::features::innlesing::metadata::record_metadata_id::RecordMetadataId;
+use crate::features::innsyn::{self, http::InnsynState};
 use crate::features::regler::{
     nivaa::Nivaa, regel::alle_regler, regel_katalog::RegelId, regelversjon::Regelversjon,
 };
@@ -49,6 +50,8 @@ pub struct VisState {
     pub hwm_version: i16,
     /// Lenker trace-ID-er til Kafka-viewer. `None` viser dem som tekst.
     pub kafka_viewer: Option<KafkaViewerLenker>,
+    /// Innsynsuttrekk. `None` gir fanen uten rutene for nedlasting.
+    pub innsyn: Option<InnsynState>,
 }
 
 pub fn routes(state: VisState, auth_state: Option<Arc<AuthState>>) -> Router {
@@ -61,6 +64,10 @@ pub fn routes(state: VisState, auth_state: Option<Arc<AuthState>>) -> Router {
         .route("/stats/tema", post(lagre_tema))
         .route("/stats/static/oppdater.js", get(js))
         .route("/stats/static/app.css", get(css));
+    if let Some(innsyn) = state.innsyn.clone() {
+        // Før auth-lagene, så nedlasting krever innlogging som resten.
+        router = router.merge(innsyn::http::routes(innsyn));
+    }
     if let Some(auth_state) = auth_state {
         // Sist lagt til kjører først: OAuth2 validerer tokenet, deretter
         // sjekkes det at det er en Nav-ansatt.
@@ -295,6 +302,7 @@ async fn fane_innhold(
                 .map_err(intern_feil)?;
             faner::signatur(&antall, &feil, kafka_viewer)
         }
+        Fane::Innsyn => innsyn::side::fane(),
         Fane::Trace => {
             let rader = sporringer::hent_mangler_trace_id(&mut *tx)
                 .await

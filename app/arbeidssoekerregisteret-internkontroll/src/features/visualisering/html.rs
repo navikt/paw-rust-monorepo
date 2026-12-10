@@ -23,10 +23,17 @@ pub enum Fane {
     Funn,
     Signatur,
     Trace,
+    Innsyn,
 }
 
 impl Fane {
-    pub const ALLE: [Fane; 4] = [Self::Oversikt, Self::Funn, Self::Signatur, Self::Trace];
+    pub const ALLE: [Fane; 5] = [
+        Self::Oversikt,
+        Self::Funn,
+        Self::Signatur,
+        Self::Trace,
+        Self::Innsyn,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -34,7 +41,13 @@ impl Fane {
             Self::Funn => "funn",
             Self::Signatur => "signatur",
             Self::Trace => "trace",
+            Self::Innsyn => "innsyn",
         }
+    }
+
+    /// Innsyn har et skjema som ikke skal tømmes av automatisk oppdatering.
+    pub fn oppdateres(self) -> bool {
+        self != Self::Innsyn
     }
 
     pub fn navn(self) -> &'static str {
@@ -43,6 +56,7 @@ impl Fane {
             Self::Funn => "Funn",
             Self::Signatur => "Signatur",
             Self::Trace => "Trace",
+            Self::Innsyn => "Innsyn",
         }
     }
 }
@@ -286,7 +300,7 @@ pub fn side(
                             @let antall = match fane {
                                 Fane::Funn => Some(toppfelt_data.kritiske_funn.saturating_add(toppfelt_data.advarsler)),
                                 Fane::Signatur => Some(toppfelt_data.signaturfeil),
-                                Fane::Oversikt | Fane::Trace => None,
+                                Fane::Oversikt | Fane::Trace | Fane::Innsyn => None,
                             };
                             a href=(Valg::fane(fane).url())
                                 aria-current=[(fane == valg.fane).then_some("page")] {
@@ -300,8 +314,12 @@ pub fn side(
                             }
                         }
                     }
-                    section #fane data-oppdater=(valg.fragment_url()) data-intervall=(FANE_INTERVALL) {
-                        (innhold)
+                    @if valg.fane.oppdateres() {
+                        section #fane data-oppdater=(valg.fragment_url()) data-intervall=(FANE_INTERVALL) {
+                            (innhold)
+                        }
+                    } @else {
+                        section #fane { (innhold) }
                     }
                 }
             }

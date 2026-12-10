@@ -1,0 +1,947 @@
+//! Integrasjonstester for uttrekk av innsyn fra den innleste meldingshistorikken.
+
+mod common;
+
+use std::{
+    io::{Cursor, Read},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use arbeidssoekerregisteret_internkontroll::features::innlesing::metadata::record_metadata_id::RecordMetadataId;
+use arbeidssoekerregisteret_internkontroll::features::{
+    innsyn::{
+        arbeidssoeker_ider::finn_arbeidssoeker_ider,
+        egenvurderinger::finn_egenvurderinger,
+        http::InnsynState,
+        innhold::{InnholdFeil, hent_innhold},
+        kafka_henting::{KafkaHentingFeil, Plassering, hent_fra_kafka},
+        melding::Melding as LagretMelding,
+        perioder::finn_periode_ider,
+        person::finn_person,
+        profilering_kontroll::{ProfileringKontrollFeil, kontroller_profilering},
+        profileringer::finn_profileringer,
+        sporingslogg::Sporingslogg,
+        topics::{TopicFeil, Topicnavn, finn_topics},
+        typer::{Offset, Partisjon},
+        uttrekk,
+    },
+    visualisering::{VisState, routes},
+};
+use axum::{
+    Extension, Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode, header},
+};
+use bekreftelse_interne_hendelser::BekreftelseHendelse;
+use common::{
+    TestApp,
+    melding::{Innhold, Melding},
+    topic_navn,
+};
+use eksterne_hendelser::profilering::Profilering;
+use interne_hendelser::{InterneHendelser, vo::BrukerType};
+use kafka_broker_testcontainer::kafka_broker::setup_kafka_broker_container;
+use oauth2::principal::{NavAnsatt, Principal};
+use paw_kafka::{kafka_config::KafkaConfig, topics::Topic};
+use paw_rust_base::env::RuntimeEnv;
+use paw_test::hendelse_builder::StartetBuilder;
+use rdkafka::{
+    ClientConfig, Message,
+    producer::{FutureProducer, FutureRecord},
+    util::Timeout,
+};
+use schema_registry_converter::async_impl::avro::AvroDecoder;
+use serde_env_field::EnvField;
+use serde_json::{Value, json};
+use test_data_generator::eksterne_hendelser::{
+    create_dummy_bekreftelse, create_dummy_egenvurdering, create_dummy_profilering,
+    create_dummy_start_periode,
+};
+use tower::ServiceExt;
+use types::arbeidssoeker_id::ArbeidssoekerId;
+use types::{
+    arbeidssoekerperiode_id::ArbeidssoekerperiodeId, identitetsnummer::Identitetsnummer,
+    nav_ident::NavIdent,
+};
+use uuid::Uuid;
+use zip::ZipArchive;
+
+const A: &str = "11111111111";
+const B: &str = "22222222222";
+const C: &str = "33333333333";
+const UKJENT: &str = "44444444444";
+const T: i64 = 1_704_110_400_000;
+
+fn identitetsnummer(verdi: &str) -> Identitetsnummer {
+    Identitetsnummer::new(verdi.to_string()).unwrap()
+}
+
+#[derive(Clone, Copy)]
+enum Sammenslaaing {
+    ArbeidssoekerIdFlettetInn,
+    IdentitetsnummerSammenslaatt,
+}
+
+fn startet(arbeidssoeker_id: i64, identitetsnummer: &str, hendelse_id: Uuid) -> StartetBuilder {
+    StartetBuilder {
+        hendelse_id,
+        arbeidssoeker_id,
+        identitetsnummer: identitetsnummer.to_string(),
+        bruker_type: BrukerType::Sluttbruker,
+        utfoert_av_id: identitetsnummer.to_string(),
+        ..Default::default()
+    }
+}
+
+fn sammenslaatt(variant: Sammenslaaing) -> InterneHendelser {
+    let metadata = json!({
+        "tidspunkt": 1_704_110_400.0,
+        "utfoertAv": { "type": "SLUTTBRUKER", "id": B, "sikkerhetsnivaa": null },
+        "kilde": "syntetisk-test",
+        "aarsak": "test",
+        "tidspunktFraKilde": null
+    });
+    let hendelse = match variant {
+        Sammenslaaing::ArbeidssoekerIdFlettetInn => json!({
+            "hendelseType": "intern.v1.arbeidssoeker_id_flettet_inn",
+            "identitetsnummer": B,
+            "id": 2,
+            "hendelseId": Uuid::new_v4(),
+            "metadata": metadata,
+            "kilde": {
+                "arbeidssoekerId": 1,
+                "identitetsnummer": [A]
+            }
+        }),
+        Sammenslaaing::IdentitetsnummerSammenslaatt => json!({
+            "hendelseType": "intern.v1.identitetsnummer_sammenslaatt",
+            "id": 1,
+            "hendelseId": Uuid::new_v4(),
+            "identitetsnummer": B,
+            "metadata": metadata,
+            "flyttedeIdentitetsnumre": [A],
+            "flyttetTilArbeidssoekerId": 2
+        }),
+    };
+    serde_json::from_value(hendelse).unwrap()
+}
+
+async fn seed_person(app: &TestApp, variant: Sammenslaaing) -> (Uuid, Uuid, Uuid) {
+    let a_periode = Uuid::new_v4();
+    let b_periode = Uuid::new_v4();
+    let c_periode = Uuid::new_v4();
+    app.les_inn(Melding::ny(startet(1, A, a_periode)).tidspunkt_ms(T + 30))
+        .await;
+    app.les_inn(Melding::ny(startet(2, B, b_periode)).tidspunkt_ms(T + 10))
+        .await;
+    app.les_inn(Melding::ny(startet(3, C, c_periode)).tidspunkt_ms(T + 5))
+        .await;
+    app.les_inn(Melding::ny(sammenslaatt(variant)).tidspunkt_ms(T + 20))
+        .await;
+    (a_periode, b_periode, c_periode)
+}
+
+fn bekreftelse_hendelse(arbeidssoeker_id: i64, periode_id: Uuid) -> BekreftelseHendelse {
+    serde_json::from_value(json!({
+        "hendelseType": "bekreftelse.melding_mottatt",
+        "hendelseId": Uuid::new_v4(),
+        "periodeId": periode_id,
+        "arbeidssoekerId": arbeidssoeker_id,
+        "hendelseTidspunkt": 1_704_110_400,
+        "bekreftelseId": Uuid::new_v4()
+    }))
+    .unwrap()
+}
+
+async fn seed_innsyn_data(app: &TestApp) -> (Uuid, Uuid) {
+    let (_, b_periode, c_periode) =
+        seed_person(app, Sammenslaaing::ArbeidssoekerIdFlettetInn).await;
+    app.les_inn(Melding::ny(bekreftelse_hendelse(2, b_periode)).tidspunkt_ms(T + 40))
+        .await;
+    app.les_inn(Melding::ny(bekreftelse_hendelse(3, c_periode)).tidspunkt_ms(T + 45))
+        .await;
+    let bekreftelse =
+        create_dummy_bekreftelse(B, b_periode, Uuid::new_v4(), None, None, true, true);
+    app.les_inn(Melding::ny(bekreftelse).tidspunkt_ms(T + 50))
+        .await;
+    let annen_bekreftelse =
+        create_dummy_bekreftelse(C, c_periode, Uuid::new_v4(), None, None, true, true);
+    app.les_inn(Melding::ny(annen_bekreftelse).tidspunkt_ms(T + 55))
+        .await;
+    (b_periode, c_periode)
+}
+
+#[tokio::test]
+async fn finn_person_finner_begge_ider_via_arbeidssoeker_id_flettet_inn() {
+    let app = TestApp::start().await;
+    seed_person(&app, Sammenslaaing::ArbeidssoekerIdFlettetInn).await;
+
+    let mut conn = app.pool.acquire().await.unwrap();
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let topics = finn_topics(&mut conn, &topicnavn).await.unwrap();
+    let person = finn_person(&mut conn, topics.hendelselogg, &identitetsnummer(B))
+        .await
+        .unwrap();
+    assert_eq!(
+        person.identitetsnumre,
+        [identitetsnummer(A), identitetsnummer(B)].into()
+    );
+    assert_eq!(
+        person.arbeidssoeker_ider,
+        [ArbeidssoekerId(1), ArbeidssoekerId(2)].into()
+    );
+    assert!(!person.identitetsnumre.contains(&identitetsnummer(C)));
+    assert!(!person.arbeidssoeker_ider.contains(&ArbeidssoekerId(3)));
+}
+
+#[tokio::test]
+async fn finn_person_finner_begge_ider_via_identitetsnummer_sammenslaatt() {
+    let app = TestApp::start().await;
+    seed_person(&app, Sammenslaaing::IdentitetsnummerSammenslaatt).await;
+
+    let mut conn = app.pool.acquire().await.unwrap();
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let topics = finn_topics(&mut conn, &topicnavn).await.unwrap();
+    let person = finn_person(&mut conn, topics.hendelselogg, &identitetsnummer(B))
+        .await
+        .unwrap();
+    assert_eq!(
+        person.identitetsnumre,
+        [identitetsnummer(A), identitetsnummer(B)].into()
+    );
+    assert_eq!(
+        person.arbeidssoeker_ider,
+        [ArbeidssoekerId(1), ArbeidssoekerId(2)].into()
+    );
+}
+
+#[tokio::test]
+async fn finn_person_soek_paa_kildeident_gir_bare_kildeid_naar_sammenslaaingen_ligger_paa_maalid() {
+    let app = TestApp::start().await;
+    seed_person(&app, Sammenslaaing::ArbeidssoekerIdFlettetInn).await;
+
+    let mut conn = app.pool.acquire().await.unwrap();
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let topics = finn_topics(&mut conn, &topicnavn).await.unwrap();
+    let person = finn_person(&mut conn, topics.hendelselogg, &identitetsnummer(A))
+        .await
+        .unwrap();
+    // Kjent begrensning: sammenslåingen er lagret på ID 2, så søk på kilde-ID 1 finner den ikke.
+    assert_eq!(person.identitetsnumre, [identitetsnummer(A)].into());
+    assert_eq!(person.arbeidssoeker_ider, [ArbeidssoekerId(1)].into());
+}
+
+#[tokio::test]
+async fn finn_periode_ider_tar_bare_med_startet_hendelse_fra_hendelsesloggen() {
+    let app = TestApp::start().await;
+    let startet_id = Uuid::new_v4();
+    let avsluttet_id = Uuid::new_v4();
+    app.les_inn(Melding::ny(startet(1, A, startet_id)).tidspunkt_ms(T))
+        .await;
+    let avsluttet: InterneHendelser = serde_json::from_value(json!({
+        "hendelseType": "intern.v1.avsluttet",
+        "hendelseId": Uuid::new_v4(),
+        "id": 1,
+        "identitetsnummer": A,
+        "metadata": {
+            "tidspunkt": 1_704_110_400.0,
+            "utfoertAv": { "type": "SLUTTBRUKER", "id": A, "sikkerhetsnivaa": null },
+            "kilde": "syntetisk-test",
+            "aarsak": "test",
+            "tidspunktFraKilde": null
+        },
+        "opplysninger": [],
+        "periodeId": avsluttet_id
+    }))
+    .unwrap();
+    app.les_inn(Melding::ny(avsluttet).tidspunkt_ms(T + 1))
+        .await;
+    app.les_inn(Melding::ny(create_dummy_start_periode(
+        A,
+        Uuid::new_v4(),
+        None,
+    )))
+    .await;
+
+    let mut conn = app.pool.acquire().await.unwrap();
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let topics = finn_topics(&mut conn, &topicnavn).await.unwrap();
+    assert_eq!(
+        finn_periode_ider(&mut conn, topics.hendelselogg, &identitetsnummer(A))
+            .await
+            .unwrap(),
+        [ArbeidssoekerperiodeId(startet_id)].into()
+    );
+}
+
+#[tokio::test]
+async fn uttrekk_ignorerer_bekreftelseshendelser_og_periodetopicet() {
+    let app = TestApp::start().await;
+    let periode_id = Uuid::new_v4();
+    app.les_inn(Melding::ny(startet(9, B, periode_id))).await;
+
+    let bekreftelseslogg_hendelse = bekreftelse_hendelse(9, periode_id);
+    let bekreftelseslogg_id =
+        serde_json::to_value(&bekreftelseslogg_hendelse).unwrap()["hendelseId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    app.les_inn(Melding::ny(bekreftelseslogg_hendelse)).await;
+
+    let periode_topic_id = Uuid::new_v4();
+    app.les_inn(Melding::ny(create_dummy_start_periode(
+        UKJENT,
+        periode_topic_id,
+        None,
+    )))
+    .await;
+
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let mut conn = app.pool.acquire().await.unwrap();
+    let topics = finn_topics(&mut conn, &topicnavn).await.unwrap();
+    assert!(
+        finn_arbeidssoeker_ider(&mut conn, topics.hendelselogg, &identitetsnummer(UKJENT))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        finn_periode_ider(&mut conn, topics.hendelselogg, &identitetsnummer(UKJENT))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let avro = AvroDecoder::new(app.sr_settings.clone());
+    let kafka_config = KafkaConfig::new("innsyn-test", "PLAINTEXT");
+    assert!(
+        uttrekk::lag_uttrekk(
+            &mut conn,
+            &topicnavn,
+            &avro,
+            &kafka_config,
+            &identitetsnummer(UKJENT)
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    let uttrekk = uttrekk::lag_uttrekk(
+        &mut conn,
+        &topicnavn,
+        &avro,
+        &kafka_config,
+        &identitetsnummer(B),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let dokumenter = [
+        uttrekk.hendelser,
+        uttrekk.bekreftelser,
+        uttrekk.profileringer,
+    ];
+    let samlet = serde_json::to_string(&dokumenter).unwrap();
+    assert!(!samlet.contains(&bekreftelseslogg_id));
+    assert!(!samlet.contains(&periode_topic_id.to_string()));
+    assert!(
+        dokumenter
+            .iter()
+            .all(|dokument| dokument.get("bekreftelseHendelseslogg").is_none())
+    );
+}
+
+#[tokio::test]
+async fn hent_innhold_uten_kafka_record_gir_mangler() {
+    let app = TestApp::start().await;
+    let mut conn = app.pool.acquire().await.unwrap();
+    let id = RecordMetadataId::new(i64::MAX);
+    assert!(matches!(
+        hent_innhold(&mut conn, id).await,
+        Err(InnholdFeil::Mangler(manglende)) if manglende == id
+    ));
+}
+
+#[tokio::test]
+async fn finn_topics_med_ukjent_navn_gir_topicfeil_ukjent() {
+    let app = TestApp::start().await;
+    let mut conn = app.pool.acquire().await.unwrap();
+    let mut topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    topicnavn.hendelselogg = "ukjent-hendelseslogg";
+    assert!(matches!(
+        finn_topics(&mut conn, &topicnavn).await,
+        Err(TopicFeil::Ukjent("ukjent-hendelseslogg"))
+    ));
+}
+
+#[tokio::test]
+async fn hendelser_inkluderer_personens_meldinger_sortert_og_utelater_c() {
+    let app = TestApp::start().await;
+    seed_innsyn_data(&app).await;
+    let mut tx = uttrekk::lesetransaksjon(&app.pool).await.unwrap();
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let topics = finn_topics(&mut tx, &topicnavn).await.unwrap();
+    let person = finn_person(&mut tx, topics.hendelselogg, &identitetsnummer(B))
+        .await
+        .unwrap();
+    let (dokument, antall) =
+        uttrekk::hendelser(&mut tx, topics.hendelselogg, &person.arbeidssoeker_ider)
+            .await
+            .unwrap();
+    assert_eq!(antall, 3);
+
+    let meldinger = dokument["hendelseslogg"]["meldinger"].as_array().unwrap();
+    assert_eq!(meldinger.len(), 3);
+    assert!(
+        meldinger
+            .iter()
+            .all(|melding| melding.get("melding").is_some())
+    );
+    for melding in meldinger {
+        for felt in ["partisjon", "offset", "kafkaTidspunkt"] {
+            assert!(melding.get(felt).is_none(), "{felt} skal ikke være med");
+        }
+    }
+    assert_eq!(meldinger[0]["melding"]["identitetsnummer"], json!(B));
+    assert_eq!(
+        meldinger[1]["melding"]["hendelseType"],
+        json!("intern.v1.arbeidssoeker_id_flettet_inn")
+    );
+    assert_eq!(meldinger[2]["melding"]["identitetsnummer"], json!(A));
+    assert!(!serde_json::to_string(&dokument).unwrap().contains(C));
+
+    assert!(dokument.get("bekreftelseHendelseslogg").is_none());
+
+    let avro = AvroDecoder::new(app.sr_settings.clone());
+    let kafka_config = KafkaConfig::new("innsyn-test", "PLAINTEXT");
+    let resultat = uttrekk::lag_uttrekk(
+        &mut tx,
+        &topicnavn,
+        &avro,
+        &kafka_config,
+        &identitetsnummer(B),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(resultat.hendelser["uttrekk"], json!("hendelser"));
+    assert_eq!(resultat.hendelser["arbeidssoekerIder"], json!([1, 2]));
+    assert_eq!(resultat.hendelser["identitetsnumre"], json!([A, B]));
+    assert_eq!(
+        resultat.hendelser["periodeIder"].as_array().unwrap().len(),
+        2
+    );
+    assert!(
+        uttrekk::lag_uttrekk(
+            &mut tx,
+            &topicnavn,
+            &avro,
+            &kafka_config,
+            &identitetsnummer(UKJENT)
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+}
+
+#[tokio::test]
+async fn bekreftelser_finner_avro_melding_for_personens_periode() {
+    let app = TestApp::start().await;
+    let (b_periode, c_periode) = seed_innsyn_data(&app).await;
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let decoder = AvroDecoder::new(app.sr_settings.clone());
+
+    let mut tx = uttrekk::lesetransaksjon(&app.pool).await.unwrap();
+    let topics = finn_topics(&mut tx, &topicnavn).await.unwrap();
+    let person = finn_person(&mut tx, topics.hendelselogg, &identitetsnummer(B))
+        .await
+        .unwrap();
+    let periode_ider = uttrekk::finn_alle_periode_ider(&mut tx, topics.hendelselogg, &person)
+        .await
+        .unwrap();
+    assert!(periode_ider.contains(&ArbeidssoekerperiodeId(b_periode)));
+    let (dokument, antall) =
+        uttrekk::bekreftelser(&mut tx, topics.bekreftelse, &decoder, &periode_ider)
+            .await
+            .unwrap();
+    assert_eq!(antall, 1);
+    let meldinger = dokument["bekreftelser"]["meldinger"].as_array().unwrap();
+    assert_eq!(meldinger.len(), 1);
+    assert_eq!(meldinger[0]["melding"]["periodeId"], json!(b_periode));
+    assert_ne!(meldinger[0]["melding"]["periodeId"], json!(c_periode));
+}
+
+#[tokio::test]
+async fn profileringer_og_egenvurderinger_begrenser_seg_til_personens_perioder() {
+    let app = TestApp::start().await;
+    let (_, b_periode, c_periode) =
+        seed_person(&app, Sammenslaaing::ArbeidssoekerIdFlettetInn).await;
+    let profilering: Profilering =
+        create_dummy_profilering(B, b_periode, Uuid::new_v4(), Uuid::new_v4());
+    let annen_profilering = create_dummy_profilering(C, c_periode, Uuid::new_v4(), Uuid::new_v4());
+    let egenvurdering = create_dummy_egenvurdering(B, b_periode, profilering.id, Uuid::new_v4());
+    let annen_egenvurdering =
+        create_dummy_egenvurdering(C, c_periode, annen_profilering.id, Uuid::new_v4());
+    app.les_inn(Melding::ny(profilering)).await;
+    app.les_inn(Melding::ny(annen_profilering)).await;
+    app.les_inn(Melding::ny(egenvurdering)).await;
+    app.les_inn(Melding::ny(annen_egenvurdering)).await;
+
+    let mut tx = uttrekk::lesetransaksjon(&app.pool).await.unwrap();
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let topics = finn_topics(&mut tx, &topicnavn).await.unwrap();
+    let person = finn_person(&mut tx, topics.hendelselogg, &identitetsnummer(B))
+        .await
+        .unwrap();
+    let periode_ider = uttrekk::finn_alle_periode_ider(&mut tx, topics.hendelselogg, &person)
+        .await
+        .unwrap();
+    assert!(periode_ider.contains(&ArbeidssoekerperiodeId(b_periode)));
+    assert!(!periode_ider.contains(&ArbeidssoekerperiodeId(c_periode)));
+
+    let mut profileringer = Vec::new();
+    let mut egenvurderinger = Vec::new();
+    for periode_id in periode_ider {
+        profileringer.extend(
+            finn_profileringer(&mut tx, topics.profilering, &periode_id)
+                .await
+                .unwrap(),
+        );
+        egenvurderinger.extend(
+            finn_egenvurderinger(&mut tx, topics.egenvurdering, &periode_id)
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(profileringer.len(), 1);
+    assert_eq!(egenvurderinger.len(), 1);
+}
+
+#[derive(Default)]
+struct Kall {
+    meldinger: Mutex<Vec<(String, String, String)>>,
+    feiler: bool,
+}
+
+impl Sporingslogg for Kall {
+    fn logg_blokkerende(
+        &self,
+        melding: &str,
+        aktor: &NavIdent,
+        sluttbruker: &Identitetsnummer,
+    ) -> Result<(), String> {
+        self.meldinger.lock().unwrap().push((
+            melding.to_string(),
+            aktor.as_ref().to_string(),
+            sluttbruker.as_ref().to_string(),
+        ));
+        if self.feiler {
+            Err("syntetisk feil".to_string())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn kafka_config(brokers: &str) -> KafkaConfig {
+    KafkaConfig {
+        brokers: EnvField::from(brokers.to_string()),
+        ..KafkaConfig::new("innsyn-integrasjonstest", "PLAINTEXT")
+    }
+}
+
+fn innsyn_router(app: &TestApp, sporingslogg: Arc<Kall>, kafka_config: KafkaConfig) -> Router {
+    routes(
+        VisState {
+            pg_pool: app.pool.clone(),
+            hwm_version: 1,
+            kafka_viewer: None,
+            innsyn: Some(InnsynState {
+                pg_pool: app.pool.clone(),
+                topicnavn: Topicnavn::for_miljo(&RuntimeEnv::Local),
+                avro: Arc::new(AvroDecoder::new(app.sr_settings.clone())),
+                kafka_config,
+                sporingslogg,
+            }),
+        },
+        None,
+    )
+    .layer(Extension(Principal::NavAnsatt(NavAnsatt {
+        oid: "synthetic-oid".to_string(),
+        ident: NavIdent::new("Z123456".to_string()),
+        name: None,
+        roles: vec![],
+    })))
+}
+
+async fn zip_json_filer(
+    response: axum::response::Response,
+) -> std::collections::BTreeMap<String, Value> {
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/zip"
+    );
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let mut arkiv = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(arkiv.len(), 3);
+
+    let mut filer = std::collections::BTreeMap::new();
+    for navn in ["hendelser.json", "bekreftelser.json", "profileringer.json"] {
+        let mut fil = arkiv.by_name(navn).unwrap();
+        let mut innhold = String::new();
+        fil.read_to_string(&mut innhold).unwrap();
+        let dokument = serde_json::from_str(&innhold).unwrap();
+        filer.insert(navn.to_string(), dokument);
+    }
+    filer
+}
+
+fn assert_innsyn_filename(response: &axum::response::Response) {
+    let disposition = response
+        .headers()
+        .get(header::CONTENT_DISPOSITION)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let dato = disposition
+        .strip_prefix("attachment; filename=\"innsyn-")
+        .and_then(|navn| navn.strip_suffix(".zip\""))
+        .unwrap();
+    assert_eq!(dato.len(), 16);
+    assert!(dato[..8].chars().all(|c| c.is_ascii_digit()));
+    assert_eq!(&dato[8..9], "T");
+    assert!(dato[9..15].chars().all(|c| c.is_ascii_digit()));
+    assert_eq!(&dato[15..], "Z");
+}
+
+const AARSAK: &str = "PAW-1234";
+
+async fn post(router: &Router, path: &str, identitetsnummer: &str) -> axum::response::Response {
+    post_skjema(
+        router,
+        path,
+        &format!("identitetsnummer={identitetsnummer}&aarsak={AARSAK}"),
+    )
+    .await
+}
+
+async fn post_skjema(router: &Router, path: &str, skjema: &str) -> axum::response::Response {
+    let request = Request::post(path)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(skjema.to_string()))
+        .unwrap();
+    router.clone().oneshot(request).await.unwrap()
+}
+
+#[tokio::test]
+async fn http_innsyn_validerer_sporingslogg_og_lager_nedlastinger() {
+    let app = TestApp::start().await;
+    seed_innsyn_data(&app).await;
+
+    let sporingslogg = Arc::new(Kall::default());
+    let router = innsyn_router(&app, sporingslogg.clone(), kafka_config("localhost:9092"));
+    let response = post(&router, "/stats/innsyn/uttrekk", B).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_innsyn_filename(&response);
+    let disposition = response
+        .headers()
+        .get(header::CONTENT_DISPOSITION)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(!disposition.contains(B));
+    let filer = zip_json_filer(response).await;
+    assert_eq!(filer["hendelser.json"]["uttrekk"], json!("hendelser"));
+    assert_eq!(filer["hendelser.json"]["identitetsnummer"], json!(B));
+    assert_eq!(filer["bekreftelser.json"]["uttrekk"], json!("bekreftelser"));
+    assert_eq!(
+        filer["profileringer.json"]["uttrekk"],
+        json!("profileringer")
+    );
+    assert_eq!(
+        sporingslogg.meldinger.lock().unwrap().as_slice(),
+        [(
+            format!("Uttrekk av data: {AARSAK}"),
+            "Z123456".to_string(),
+            B.to_string()
+        )]
+    );
+
+    let feilende_sporingslogg = Arc::new(Kall {
+        feiler: true,
+        ..Default::default()
+    });
+    let router = innsyn_router(
+        &app,
+        feilende_sporingslogg.clone(),
+        kafka_config("localhost:9092"),
+    );
+    let response = post(&router, "/stats/innsyn/uttrekk", B).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(feilende_sporingslogg.meldinger.lock().unwrap().len(), 1);
+
+    let ugyldig_sporingslogg = Arc::new(Kall::default());
+    let router = innsyn_router(
+        &app,
+        ugyldig_sporingslogg.clone(),
+        kafka_config("localhost:9092"),
+    );
+    let response = post(&router, "/stats/innsyn/uttrekk", "123").await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    for skjema in [
+        format!("identitetsnummer={B}"),
+        format!("identitetsnummer={B}&aarsak="),
+        format!("identitetsnummer={B}&aarsak=%20%20"),
+        format!("identitetsnummer={B}&aarsak=Innsyn%20for%20{B}"),
+        format!("identitetsnummer={B}&aarsak=PAW-1%0Afalsk%20linje"),
+        format!("identitetsnummer={B}&aarsak={}", "a".repeat(201)),
+    ] {
+        let response = post_skjema(&router, "/stats/innsyn/uttrekk", &skjema).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{skjema}");
+    }
+    assert_eq!(ugyldig_sporingslogg.meldinger.lock().unwrap().len(), 0);
+
+    let ukjent_sporingslogg = Arc::new(Kall::default());
+    let router = innsyn_router(
+        &app,
+        ukjent_sporingslogg.clone(),
+        kafka_config("localhost:9092"),
+    );
+    let response = post(&router, "/stats/innsyn/uttrekk", UKJENT).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(ukjent_sporingslogg.meldinger.lock().unwrap().len(), 1);
+
+    let bekreftelseslogg = Arc::new(Kall::default());
+    let router = innsyn_router(&app, bekreftelseslogg, kafka_config("localhost:9092"));
+    let response = post(&router, "/stats/innsyn/uttrekk", B).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn http_innsyn_avviser_skjema_fra_andre_nettsteder_foer_sporingslogg() {
+    let app = TestApp::start().await;
+    seed_innsyn_data(&app).await;
+    let sporingslogg = Arc::new(Kall::default());
+    let router = innsyn_router(&app, sporingslogg.clone(), kafka_config("localhost:9092"));
+    for verdi in ["cross-site", "same-site", "none"] {
+        let request = Request::post("/stats/innsyn/uttrekk")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header("sec-fetch-site", verdi)
+            .body(Body::from(format!("identitetsnummer={B}&aarsak={AARSAK}")))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{verdi}");
+    }
+    assert_eq!(sporingslogg.meldinger.lock().unwrap().len(), 0);
+
+    let request = Request::post("/stats/innsyn/uttrekk")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("sec-fetch-site", "same-origin")
+        .body(Body::from(format!("identitetsnummer={B}&aarsak={AARSAK}")))
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(sporingslogg.meldinger.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn kafka_henting_med_ny_tildeling_gir_aldri_forhaandshentede_meldinger() {
+    // Etter første tildeling har librdkafka hentet mange meldinger etter
+    // offseten inn i interne buffere. Ny tildeling på samme partisjon skal
+    // forkaste dem (versjonsbarriere i librdkafka). Gjør den ikke det, gir
+    // `hent_fra_kafka` feil offset tilbake og testen feiler.
+    let (_kafka, kafka_brokers) = {
+        let container = setup_kafka_broker_container(9092).await.unwrap();
+        let brokers = format!("localhost:{}", container.port);
+        (container, brokers)
+    };
+    let topic = "innsyn-test-ny-tildeling";
+    let producer: FutureProducer = ClientConfig::new()
+        .set("bootstrap.servers", &kafka_brokers)
+        .set("security.protocol", "PLAINTEXT")
+        .set("message.timeout.ms", "10000")
+        .create()
+        .unwrap();
+    let mut produsert = Vec::new();
+    for i in 0..50 {
+        let payload = format!("melding-{i}");
+        let levert = producer
+            .send(
+                FutureRecord::to(topic)
+                    .key("innsyn-integrasjonstest")
+                    .payload(&payload)
+                    .partition(0),
+                Timeout::After(Duration::from_secs(10)),
+            )
+            .await
+            .unwrap();
+        produsert.push((levert.offset, payload.into_bytes()));
+    }
+
+    // Hopper fram og tilbake, og henter samme offset to ganger på rad.
+    let rekkefoelge = [30, 0, 49, 31, 1, 25, 25, 10];
+    let plasseringer = rekkefoelge
+        .iter()
+        .map(|&i| Plassering {
+            topic,
+            partisjon: Partisjon::new(0),
+            offset: Offset::new(produsert[i].0),
+        })
+        .collect();
+    let hentet = hent_fra_kafka(kafka_config(&kafka_brokers), plasseringer)
+        .await
+        .unwrap();
+    let forventet: Vec<_> = rekkefoelge
+        .iter()
+        .map(|&i| Some(produsert[i].1.clone()))
+        .collect();
+    assert_eq!(hentet, forventet);
+}
+
+#[tokio::test]
+async fn kafka_henting_kontrollerer_profilering_og_lager_zip_uttrekk() {
+    let app = TestApp::start().await;
+    let (_kafka, kafka_brokers) = {
+        let container = setup_kafka_broker_container(9092).await.unwrap();
+        let brokers = format!("localhost:{}", container.port);
+        (container, brokers)
+    };
+    let kafka_config = kafka_config(&kafka_brokers);
+    let (b_periode, _) = seed_innsyn_data(&app).await;
+    let profilering = create_dummy_profilering(B, b_periode, Uuid::new_v4(), Uuid::new_v4());
+    let payload = profilering.payload(&app.sr_settings).await;
+    let topic = topic_navn(&Topic::Profilering);
+    let producer: FutureProducer = ClientConfig::new()
+        .set("bootstrap.servers", &kafka_brokers)
+        .set("security.protocol", "PLAINTEXT")
+        .set("message.timeout.ms", "10000")
+        .create()
+        .unwrap();
+    let delivery = producer
+        .send(
+            FutureRecord::to(topic)
+                .key("innsyn-integrasjonstest")
+                .payload(&payload)
+                .partition(0),
+            Timeout::After(Duration::from_secs(10)),
+        )
+        .await
+        .unwrap();
+    let partisjon = delivery.partition;
+    let offset = delivery.offset;
+    assert_eq!(partisjon, 0);
+
+    let lagret = app
+        .les_inn(
+            Melding::ny(profilering.clone())
+                .partisjon(partisjon)
+                .offset(offset),
+        )
+        .await;
+    assert_eq!(lagret.partition(), partisjon);
+    assert_eq!(lagret.offset(), offset);
+
+    let plassering = Plassering {
+        topic,
+        partisjon: Partisjon::new(partisjon),
+        offset: Offset::new(offset),
+    };
+    let hentet = hent_fra_kafka(kafka_config.clone(), vec![plassering])
+        .await
+        .unwrap();
+    assert_eq!(hentet, vec![Some(payload.clone())]);
+
+    let manglende_offset = hent_fra_kafka(
+        kafka_config.clone(),
+        vec![Plassering {
+            offset: Offset::new(offset + 10),
+            ..plassering
+        }],
+    )
+    .await
+    .expect_err("offset uten melding skal feile");
+    println!("Feil for ikke-eksisterende Kafka-offset: {manglende_offset:?}");
+    assert!(matches!(
+        manglende_offset,
+        KafkaHentingFeil::Tidsavbrudd { .. }
+            | KafkaHentingFeil::FeilOffset { .. }
+            | KafkaHentingFeil::Kafka { .. }
+    ));
+
+    let avro = AvroDecoder::new(app.sr_settings.clone());
+    let lagret_profilering = LagretMelding {
+        id: RecordMetadataId::new(0),
+        partisjon: Partisjon::new(partisjon),
+        offset: Offset::new(offset),
+        kafka_tidspunkt: None,
+    };
+    let riktig_periode = ArbeidssoekerperiodeId(b_periode);
+    let avkodet =
+        kontroller_profilering(&avro, &lagret_profilering, &riktig_periode, Some(&payload))
+            .await
+            .unwrap();
+    assert_eq!(avkodet["periodeId"], json!(b_periode));
+
+    let annen_periode = ArbeidssoekerperiodeId(Uuid::new_v4());
+    assert!(matches!(
+        kontroller_profilering(&avro, &lagret_profilering, &annen_periode, Some(&payload)).await,
+        Err(ProfileringKontrollFeil::AnnenPeriode { .. })
+    ));
+    assert!(matches!(
+        kontroller_profilering(&avro, &lagret_profilering, &riktig_periode, None).await,
+        Err(ProfileringKontrollFeil::Tom { .. })
+    ));
+
+    let egenvurdering = create_dummy_egenvurdering(B, b_periode, profilering.id, Uuid::new_v4());
+    app.les_inn(Melding::ny(egenvurdering)).await;
+
+    let topicnavn = Topicnavn::for_miljo(&RuntimeEnv::Local);
+    let avro = AvroDecoder::new(app.sr_settings.clone());
+    let mut tx = uttrekk::lesetransaksjon(&app.pool).await.unwrap();
+    let uttrekk = uttrekk::lag_uttrekk(
+        &mut tx,
+        &topicnavn,
+        &avro,
+        &kafka_config,
+        &identitetsnummer(B),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        uttrekk.profileringer["profileringer"]["meldinger"][0]["melding"]["periodeId"],
+        json!(b_periode)
+    );
+    assert_eq!(
+        uttrekk.profileringer["egenvurderinger"]["meldinger"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        uttrekk.profileringer["egenvurderinger"]["meldinger"][0]["melding"]["periodeId"],
+        json!(b_periode)
+    );
+
+    let sporingslogg = Arc::new(Kall::default());
+    let router = innsyn_router(&app, sporingslogg.clone(), kafka_config);
+    let response = post(&router, "/stats/innsyn/uttrekk", B).await;
+    assert_innsyn_filename(&response);
+    let filer = zip_json_filer(response).await;
+    assert_eq!(
+        filer["profileringer.json"]["profileringer"]["meldinger"][0]["melding"]["periodeId"],
+        json!(b_periode)
+    );
+    assert_eq!(
+        filer["profileringer.json"]["egenvurderinger"]["meldinger"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(sporingslogg.meldinger.lock().unwrap().len(), 1);
+}

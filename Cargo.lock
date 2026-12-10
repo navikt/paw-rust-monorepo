@@ -144,9 +144,11 @@ dependencies = [
  "interne_hendelser",
  "itertools 0.15.0",
  "jsonwebtoken",
+ "kafka_broker_testcontainer",
  "maud",
  "mockito",
  "oauth2",
+ "paw_audit_logging",
  "paw_kafka",
  "paw_oauth2_resource_server",
  "paw_observability",
@@ -156,6 +158,7 @@ dependencies = [
  "postgres_testcontainer",
  "rdkafka",
  "reqwest 0.13.5",
+ "rustls",
  "schema_registry_converter",
  "schema_registry_mock",
  "serde",
@@ -174,6 +177,7 @@ dependencies = [
  "tracing",
  "types",
  "uuid",
+ "zip",
 ]
 
 [[package]]

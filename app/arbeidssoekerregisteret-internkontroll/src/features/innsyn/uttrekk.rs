@@ -1,0 +1,286 @@
+//! Uttrekket, steg for steg. Hvert steg er en egen funksjon i en egen fil med
+//! én enkel SQL-spørring mot én tabell. Det stegene fant om personen
+//! (identitetsnumre, arbeidssøker-ID-er og periode-ID-er) står øverst i hver
+//! fil, så det kan kontrolleres.
+//!
+//! 0.  topicnavn → topic-ID (`topics.rs`)
+//! 1.  identitetsnummer → arbeidssøker-ID-er (`arbeidssoeker_ider.rs`)
+//! 2.  arbeidssøker-ID → identitetsnumre (`identitetsnumre.rs`, `sammenslaainger.rs`)
+//!     `person.rs` gjentar steg 1 og 2 til det ikke kommer nye.
+//! 3.  identitetsnummer → periode-ID-er (`perioder.rs`)
+//!
+//! `hendelser.json`:
+//! 4.  arbeidssøker-ID → hendelser (`hendelser.rs`), innhold fra `innhold.rs`
+//!
+//! `bekreftelser.json`:
+//! 5.  periode-ID → bekreftelser (`bekreftelser.rs`), innhold fra `innhold.rs`
+//!
+//! `profileringer.json`:
+//! 6.  periode-ID → profileringer (`profileringer.rs`)
+//! 7.  periode-ID → egenvurderinger (`egenvurderinger.rs`), innhold fra `innhold.rs`
+//! 8.  partisjon og offset → profileringen fra Kafka (`kafka_henting.rs`)
+//! 9.  kontroller at profileringen gjelder perioden (`profilering_kontroll.rs`)
+//!
+//! Alle feil stopper hele uttrekket. Det lages aldri en fil som mangler noe.
+
+use std::collections::BTreeSet;
+
+use paw_kafka::kafka_config::KafkaConfig;
+use schema_registry_converter::async_impl::avro::AvroDecoder;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use time::OffsetDateTime;
+use types::{arbeidssoekerperiode_id::ArbeidssoekerperiodeId, identitetsnummer::Identitetsnummer};
+
+use super::{
+    bekreftelser::finn_bekreftelser,
+    egenvurderinger::finn_egenvurderinger,
+    hendelser::finn_hendelser,
+    innhold::{InnholdFeil, hent_innhold},
+    json::{JsonFeil, avro_melding, json_melding, kontrollert_melding},
+    kafka_henting::{KafkaHentingFeil, Plassering, hent_fra_kafka},
+    melding::{Melding, sorter},
+    perioder::finn_periode_ider,
+    person::{Person, PersonFeil, finn_person},
+    profilering_kontroll::{ProfileringKontrollFeil, kontroller_profilering},
+    profileringer::finn_profileringer,
+    topics::{TopicFeil, Topicnavn, Topics, finn_topics},
+    typer::Topic,
+};
+use types::arbeidssoeker_id::ArbeidssoekerId;
+
+#[derive(Debug, thiserror::Error)]
+pub enum UttrekkFeil {
+    #[error(transparent)]
+    Topic(#[from] TopicFeil),
+    #[error(transparent)]
+    Person(#[from] PersonFeil),
+    #[error(transparent)]
+    Innhold(#[from] InnholdFeil),
+    #[error(transparent)]
+    Json(#[from] JsonFeil),
+    #[error(transparent)]
+    KafkaHenting(#[from] KafkaHentingFeil),
+    #[error(transparent)]
+    ProfileringKontroll(#[from] ProfileringKontrollFeil),
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+/// Ferdig uttrekk: ett JSON-dokument per fil. `antall_meldinger` brukes bare i loggen.
+pub struct Uttrekk {
+    pub hendelser: Value,
+    pub bekreftelser: Value,
+    pub profileringer: Value,
+    pub antall_meldinger: usize,
+}
+
+impl Uttrekk {
+    pub fn filer(&self) -> [(&'static str, &Value); 3] {
+        [
+            ("hendelser.json", &self.hendelser),
+            ("bekreftelser.json", &self.bekreftelser),
+            ("profileringer.json", &self.profileringer),
+        ]
+    }
+}
+
+/// Leser alt i én transaksjon, så stegene ser de samme dataene selv om
+/// innlesingen skriver samtidig.
+pub async fn lesetransaksjon(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SET LOCAL statement_timeout = '60s'")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+/// `None` når identitetsnummeret ikke gir noen arbeidssøker-ID.
+pub async fn lag_uttrekk(
+    conn: &mut PgConnection,
+    topicnavn: &Topicnavn,
+    avro: &AvroDecoder,
+    kafka_config: &KafkaConfig,
+    identitetsnummer: &Identitetsnummer,
+) -> Result<Option<Uttrekk>, UttrekkFeil> {
+    // Steg 0
+    let topics = finn_topics(&mut *conn, topicnavn).await?;
+    // Steg 1–2
+    let person = finn_person(&mut *conn, topics.hendelselogg, identitetsnummer).await?;
+    if person.arbeidssoeker_ider.is_empty() {
+        return Ok(None);
+    }
+    // Steg 3
+    let periode_ider = finn_alle_periode_ider(&mut *conn, topics.hendelselogg, &person).await?;
+
+    let om_personen = om_personen(identitetsnummer, &person, &periode_ider);
+    let (hendelser, antall_hendelser) =
+        hendelser(&mut *conn, topics.hendelselogg, &person.arbeidssoeker_ider).await?;
+    let (bekreftelser, antall_bekreftelser) =
+        bekreftelser(&mut *conn, topics.bekreftelse, avro, &periode_ider).await?;
+    let (profileringer, antall_profileringer) =
+        profileringer(&mut *conn, &topics, avro, kafka_config, &periode_ider).await?;
+
+    Ok(Some(Uttrekk {
+        hendelser: dokument("hendelser", &om_personen, hendelser),
+        bekreftelser: dokument("bekreftelser", &om_personen, bekreftelser),
+        profileringer: dokument("profileringer", &om_personen, profileringer),
+        antall_meldinger: antall_hendelser + antall_bekreftelser + antall_profileringer,
+    }))
+}
+
+/// Steg 3 for hvert identitetsnummer.
+pub async fn finn_alle_periode_ider(
+    conn: &mut PgConnection,
+    hendelselogg: Topic,
+    person: &Person,
+) -> Result<BTreeSet<ArbeidssoekerperiodeId>, sqlx::Error> {
+    let mut periode_ider = BTreeSet::new();
+    for identitetsnummer in &person.identitetsnumre {
+        periode_ider.extend(finn_periode_ider(&mut *conn, hendelselogg, identitetsnummer).await?);
+    }
+    Ok(periode_ider)
+}
+
+/// Steg 4. Returnerer innholdet i `hendelser.json` og antall meldinger.
+pub async fn hendelser(
+    conn: &mut PgConnection,
+    hendelselogg: Topic,
+    arbeidssoeker_ider: &BTreeSet<ArbeidssoekerId>,
+) -> Result<(Value, usize), UttrekkFeil> {
+    let mut hendelser = Vec::new();
+    for &arbeidssoeker_id in arbeidssoeker_ider {
+        hendelser.extend(finn_hendelser(&mut *conn, hendelselogg, arbeidssoeker_id).await?);
+    }
+    sorter(&mut hendelser);
+
+    let mut meldinger = Vec::with_capacity(hendelser.len());
+    for hendelse in &hendelser {
+        let innhold = hent_innhold(&mut *conn, hendelse.id).await?;
+        meldinger.push(json_melding(innhold.as_deref()));
+    }
+    let innhold = json!({
+        "hendelseslogg": { "topic": hendelselogg.navn, "meldinger": meldinger },
+    });
+    Ok((innhold, hendelser.len()))
+}
+
+/// Steg 5. Returnerer innholdet i `bekreftelser.json` og antall meldinger.
+pub async fn bekreftelser(
+    conn: &mut PgConnection,
+    bekreftelse: Topic,
+    avro: &AvroDecoder,
+    periode_ider: &BTreeSet<ArbeidssoekerperiodeId>,
+) -> Result<(Value, usize), UttrekkFeil> {
+    let mut bekreftelser = Vec::new();
+    for periode_id in periode_ider {
+        bekreftelser.extend(finn_bekreftelser(&mut *conn, bekreftelse, periode_id).await?);
+    }
+    sorter(&mut bekreftelser);
+
+    let meldinger = avro_meldinger(&mut *conn, avro, &bekreftelser).await?;
+    let innhold = json!({
+        "bekreftelser": { "topic": bekreftelse.navn, "meldinger": meldinger },
+    });
+    Ok((innhold, bekreftelser.len()))
+}
+
+/// Steg 6–9. Returnerer innholdet i `profileringer.json` og antall meldinger.
+pub async fn profileringer(
+    conn: &mut PgConnection,
+    topics: &Topics,
+    avro: &AvroDecoder,
+    kafka_config: &KafkaConfig,
+    periode_ider: &BTreeSet<ArbeidssoekerperiodeId>,
+) -> Result<(Value, usize), UttrekkFeil> {
+    // Steg 6 og 7. Hver profilering huskes sammen med perioden den ble
+    // funnet for, så steg 9 kan kontrollere mot nettopp den.
+    let mut profileringer: Vec<(Melding, ArbeidssoekerperiodeId)> = Vec::new();
+    let mut egenvurderinger = Vec::new();
+    for periode_id in periode_ider {
+        for melding in finn_profileringer(&mut *conn, topics.profilering, periode_id).await? {
+            profileringer.push((melding, periode_id.clone()));
+        }
+        egenvurderinger
+            .extend(finn_egenvurderinger(&mut *conn, topics.egenvurdering, periode_id).await?);
+    }
+    profileringer.sort_by_key(|(m, _)| (m.kafka_tidspunkt, m.partisjon, m.offset));
+    sorter(&mut egenvurderinger);
+
+    // Steg 8. Svaret har ett innhold per plassering, i samme rekkefølge.
+    let plasseringer = profileringer
+        .iter()
+        .map(|(melding, _)| Plassering {
+            topic: topics.profilering.navn,
+            partisjon: melding.partisjon,
+            offset: melding.offset,
+        })
+        .collect();
+    let innhold_fra_kafka = hent_fra_kafka(kafka_config.clone(), plasseringer).await?;
+
+    // Steg 9
+    let mut profileringer_json = Vec::with_capacity(profileringer.len());
+    for ((melding, periode_id), innhold) in profileringer.iter().zip(&innhold_fra_kafka) {
+        let json = kontroller_profilering(avro, melding, periode_id, innhold.as_deref()).await?;
+        profileringer_json.push(kontrollert_melding(json));
+    }
+    let antall_profileringer = profileringer_json.len();
+
+    let egenvurderinger_json = avro_meldinger(&mut *conn, avro, &egenvurderinger).await?;
+    let innhold = json!({
+        "profileringer": {
+            "topic": topics.profilering.navn,
+            "meldinger": profileringer_json,
+        },
+        "egenvurderinger": {
+            "topic": topics.egenvurdering.navn,
+            "meldinger": egenvurderinger_json,
+        },
+    });
+    Ok((innhold, antall_profileringer + egenvurderinger.len()))
+}
+
+/// Henter innholdet for hver melding fra databasen og gjør Avro om til JSON.
+async fn avro_meldinger(
+    conn: &mut PgConnection,
+    avro: &AvroDecoder,
+    meldinger: &[Melding],
+) -> Result<Vec<Value>, UttrekkFeil> {
+    let mut json = Vec::with_capacity(meldinger.len());
+    for melding in meldinger {
+        let innhold = hent_innhold(&mut *conn, melding.id).await?;
+        json.push(avro_melding(avro, innhold.as_deref()).await?);
+    }
+    Ok(json)
+}
+
+/// Feltene om personen som står øverst i hver fil.
+fn om_personen(
+    identitetsnummer: &Identitetsnummer,
+    person: &Person,
+    periode_ider: &BTreeSet<ArbeidssoekerperiodeId>,
+) -> Value {
+    json!({
+        "generert": ::types::time::format_rfc3339(OffsetDateTime::now_utc()),
+        "identitetsnummer": identitetsnummer.as_ref(),
+        "identitetsnumre": person.identitetsnumre.iter().map(AsRef::<str>::as_ref).collect::<Vec<_>>(),
+        "arbeidssoekerIder": person.arbeidssoeker_ider.iter().map(|id| id.0).collect::<Vec<_>>(),
+        "periodeIder": periode_ider.iter().map(|id| id.0).collect::<Vec<_>>(),
+    })
+}
+
+/// Setter sammen ett dokument: navnet på uttrekket, feltene om personen og innholdet.
+fn dokument(navn: &str, om_personen: &Value, innhold: Value) -> Value {
+    let mut dokument = serde_json::Map::new();
+    dokument.insert("uttrekk".into(), json!(navn));
+    if let Value::Object(om_personen) = om_personen {
+        dokument.extend(om_personen.clone());
+    }
+    if let Value::Object(innhold) = innhold {
+        dokument.extend(innhold);
+    }
+    Value::Object(dokument)
+}

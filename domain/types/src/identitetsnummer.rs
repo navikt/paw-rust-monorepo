@@ -1,4 +1,4 @@
-#[derive(Clone, Eq, PartialEq, Hash)]
+#[derive(Clone, Eq, PartialEq, Hash, PartialOrd, Ord)]
 pub struct Identitetsnummer {
     value: String,
 }
