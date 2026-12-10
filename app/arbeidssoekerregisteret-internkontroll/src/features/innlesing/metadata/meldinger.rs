@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use crate::features::innlesing::metadata::arbeidssoeker_id::ArbeidssoekerId;
 use crate::features::innlesing::metadata::kilde::{Opphav, opphav_fra_hendelse};
 use crate::features::innlesing::metadata::payload::Meldingstype;
 use crate::features::innlesing::metadata::utfoert::Utfoert;
@@ -21,6 +20,7 @@ use schema_registry_converter::error::SRCError;
 use schema_registry_converter::schema_registry_common::{BytesResult, get_bytes_result};
 use serde::de::DeserializeOwned;
 use tiltak_hendelser::arbeidsmarkedstiltak::Arbeidsmarkedstiltak;
+use types::arbeidssoeker_id::ArbeidssoekerId;
 use uuid::Uuid;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -69,7 +69,7 @@ fn melding(
     DekodetMelding {
         meldingstype,
         periode_id,
-        arbeidssoeker_id: Some(ArbeidssoekerId::new(arbeidssoeker_id)),
+        arbeidssoeker_id: Some(ArbeidssoekerId(arbeidssoeker_id)),
         opphav,
         identitetsnummer: None,
         utfoert: None,
@@ -356,7 +356,7 @@ mod tests {
         let key = 42i64.to_be_bytes();
         let melding = dekod_arbeidsmarkedstiltak(Some(&key), Some(PAYLOAD)).unwrap();
         assert_eq!(melding.meldingstype, Meldingstype::Arbeidsmarkedstiltak);
-        assert_eq!(melding.arbeidssoeker_id, Some(ArbeidssoekerId::new(42)));
+        assert_eq!(melding.arbeidssoeker_id, Some(ArbeidssoekerId(42)));
         assert_eq!(melding.periode_id, None);
     }
 

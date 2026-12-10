@@ -4,13 +4,13 @@ use sqlx::{FromRow, PgConnection, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::features::innlesing::metadata::arbeidssoeker_id::ArbeidssoekerId;
 use crate::features::innlesing::metadata::kilde::{Kilde, System};
 use crate::features::innlesing::metadata::payload::{Meldingstype, PayloadStatus};
 use crate::features::innlesing::metadata::signature::Signature;
 use crate::features::innlesing::metadata::signing_keys::SigningKeyDbIds;
 use crate::features::innlesing::metadata::utfoert::{Utfoert, UtfoertAvType};
 use crate::features::innlesing::record::kafka_record::KafkaTimestampType;
+use types::arbeidssoeker_id::ArbeidssoekerId;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct RecordMetadata {
@@ -77,7 +77,9 @@ impl FromRow<'_, PgRow> for RecordMetadata {
             payload_status: row.try_get("payload_status")?,
             meldingstype: row.try_get("meldingstype")?,
             periode_id: row.try_get("periode_id")?,
-            arbeidssoeker_id: row.try_get("arbeidssoeker_id")?,
+            arbeidssoeker_id: row
+                .try_get::<Option<i64>, _>("arbeidssoeker_id")?
+                .map(ArbeidssoekerId),
             identitetsnummer: row.try_get("identitetsnummer")?,
             utfoert: match (
                 row.try_get::<Option<i64>, _>("utfoert_tidspunkt_ms")?,
@@ -137,7 +139,7 @@ pub async fn insert_record_metadata(
     .bind(record.payload_status)
     .bind(record.meldingstype)
     .bind(record.periode_id)
-    .bind(record.arbeidssoeker_id)
+    .bind(record.arbeidssoeker_id.map(i64::from))
     .bind(record.derived_at)
     .bind(&record.identitetsnummer)
     .bind(record.utfoert.as_ref().map(|u| u.tidspunkt_ms))
