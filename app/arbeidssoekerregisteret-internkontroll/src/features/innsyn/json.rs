@@ -21,7 +21,12 @@ const UGYLDIGE_AVRO_BYTES: &str = "Could not transform bytes using schema";
 pub fn json_melding(innhold: Option<&[u8]>) -> Value {
     let innhold =
         innhold.map(|innhold| serde_json::from_slice::<Value>(innhold).map_err(|_| innhold));
-    element(innhold)
+    element(innhold.map(|innhold| {
+        innhold.map(|mut verdi| {
+            konverter_tidspunkter(&mut verdi);
+            verdi
+        })
+    }))
 }
 
 /// Avro-innhold, som bekreftelser og egenvurderinger. Bare innhold som ikke
@@ -61,6 +66,52 @@ fn element(innhold: Option<Result<Value, &[u8]>>) -> Value {
     }
 }
 
+fn konverter_tidspunkter(melding: &mut Value) {
+    konverter_metadata(melding);
+    if let Some(opplysninger) = melding.get_mut("opplysningerOmArbeidssoeker") {
+        konverter_metadata(opplysninger);
+    }
+}
+
+fn konverter_metadata(verdi: &mut Value) {
+    let Some(metadata) = verdi.get_mut("metadata") else {
+        return;
+    };
+
+    konverter_tidspunkt(metadata.get_mut("tidspunkt"));
+    if let Some(tidspunkt_fra_kilde) = metadata.get_mut("tidspunktFraKilde") {
+        konverter_tidspunkt(tidspunkt_fra_kilde.get_mut("tidspunkt"));
+    }
+}
+
+fn konverter_tidspunkt(tidspunkt: Option<&mut Value>) {
+    let Some(tidspunkt) = tidspunkt else {
+        return;
+    };
+    if !tidspunkt.is_number() {
+        return;
+    }
+
+    let Ok(tid) = interne_hendelser::vo::unix_timestamp::deserialize(tidspunkt.clone()) else {
+        return;
+    };
+    let nanosekunder = tid.unix_timestamp_nanos();
+    let avrundede_mikrosekunder = if nanosekunder >= 0 {
+        (nanosekunder + 500) / 1_000
+    } else {
+        (nanosekunder - 500) / 1_000
+    };
+    let avrundede_nanosekunder = avrundede_mikrosekunder * 1_000;
+    let Ok(tid) = time::OffsetDateTime::from_unix_timestamp_nanos(avrundede_nanosekunder) else {
+        return;
+    };
+    let Ok(tekst) = tid.format(&time::format_description::well_known::Rfc3339) else {
+        return;
+    };
+
+    *tidspunkt = Value::String(tekst);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,5 +134,65 @@ mod tests {
         let verdi = json_melding(None);
         assert_eq!(verdi["melding"], Value::Null);
         assert_eq!(verdi["merknad"], json!("Meldingen var tom (tombstone)."));
+    }
+
+    #[test]
+    fn json_melding_formaterer_bruktidspunkt_uten_falske_nanosekunder() {
+        let verdi = json_melding(Some(br#"{"metadata":{"tidspunkt":1749143865.74177}}"#));
+
+        assert_eq!(
+            verdi["melding"]["metadata"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.74177Z")
+        );
+    }
+
+    #[test]
+    fn json_melding_formaterer_heltall_millisekunder() {
+        let verdi = json_melding(Some(
+            br#"{"metadata":{"tidspunkt":1749143865741,"tidspunktFraKilde":{"tidspunkt":1749143865741}}}"#,
+        ));
+
+        assert_eq!(
+            verdi["melding"]["metadata"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+        assert_eq!(
+            verdi["melding"]["metadata"]["tidspunktFraKilde"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+    }
+
+    #[test]
+    fn json_melding_formaterer_nestede_tidspunkt() {
+        let verdi = json_melding(Some(
+            br#"{"opplysningerOmArbeidssoeker":{"metadata":{"tidspunkt":1749143865.74177,"tidspunktFraKilde":{"tidspunkt":1749143865741}}}}"#,
+        ));
+
+        assert_eq!(
+            verdi["melding"]["opplysningerOmArbeidssoeker"]["metadata"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.74177Z")
+        );
+        assert_eq!(
+            verdi["melding"]["opplysningerOmArbeidssoeker"]["metadata"]["tidspunktFraKilde"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+    }
+
+    #[test]
+    fn json_melding_beholder_ugyldige_og_andre_tall() {
+        let verdi = json_melding(Some(
+            br#"{"metadata":{"tidspunkt":null,"tidspunktFraKilde":{"tidspunkt":"1749143865.74177"}},"opplysningerOmArbeidssoeker":{"metadata":{"tidspunkt":9223372036854775807}},"annetTall":1749143865.74177}"#,
+        ));
+
+        assert_eq!(verdi["melding"]["metadata"]["tidspunkt"], Value::Null);
+        assert_eq!(
+            verdi["melding"]["metadata"]["tidspunktFraKilde"]["tidspunkt"],
+            json!("1749143865.74177")
+        );
+        assert_eq!(
+            verdi["melding"]["opplysningerOmArbeidssoeker"]["metadata"]["tidspunkt"],
+            json!(9223372036854775807_i64)
+        );
+        assert_eq!(verdi["melding"]["annetTall"], json!(1749143865.74177));
     }
 }
