@@ -19,9 +19,9 @@ pub fn fane() -> Markup {
             "Feiler sporingsloggen, stoppes uttrekket."
         }
         p {
-            "Bruk personens gjeldende identitetsnummer. Uttrekket tar med alle "
-            "identitetsnumre og arbeidssøker-ID-er som henger sammen med det i "
-            "hendelsesloggen, og lister dem øverst i filen."
+            "Bruk personens gjeldende identitetsnummer. Uttrekket omfatter også "
+            "hendelser knyttet til tidligere identitetsnumre som er koblet til "
+            "personen i hendelsesloggen."
         }
         form.innsyn method="post" action=(STI_UTTREKK) {
             label for="identitetsnummer" { "Identitetsnummer (11 siffer)" }

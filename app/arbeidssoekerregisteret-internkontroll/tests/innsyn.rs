@@ -416,23 +416,6 @@ async fn hendelser_inkluderer_personens_meldinger_sortert_og_utelater_c() {
 
     let avro = AvroDecoder::new(app.sr_settings.clone());
     let kafka_config = KafkaConfig::new("innsyn-test", "PLAINTEXT");
-    let resultat = uttrekk::lag_uttrekk(
-        &mut tx,
-        &topicnavn,
-        &avro,
-        &kafka_config,
-        &identitetsnummer(B),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(resultat.hendelser["uttrekk"], json!("hendelser"));
-    assert_eq!(resultat.hendelser["arbeidssoekerIder"], json!([1, 2]));
-    assert_eq!(resultat.hendelser["identitetsnumre"], json!([A, B]));
-    assert_eq!(
-        resultat.hendelser["periodeIder"].as_array().unwrap().len(),
-        2
-    );
     assert!(
         uttrekk::lag_uttrekk(
             &mut tx,
@@ -603,6 +586,25 @@ async fn zip_json_filer(
         let mut fil = arkiv.by_name(navn).unwrap();
         let mut innhold = String::new();
         fil.read_to_string(&mut innhold).unwrap();
+        assert!(
+            innhold.starts_with("{\n  \"utrekk-info\": {"),
+            "{navn} skal starte med utrekk-info"
+        );
+        if navn == "hendelser.json" {
+            assert!(innhold.contains("\n  },\n  \"doc\": {"));
+            assert!(
+                innhold.find("\n  \"doc\": {").unwrap()
+                    < innhold.find("\n  \"hendelseslogg\": {").unwrap()
+            );
+            for hendelsestype in [
+                "intern.v1.startet",
+                "intern.v1.avsluttet",
+                "intern.v1.avvist",
+                "intern.v1.opplysninger_om_arbeidssoeker",
+            ] {
+                assert!(innhold.contains(&format!("\"{hendelsestype}\"")));
+            }
+        }
         let dokument = serde_json::from_str(&innhold).unwrap();
         filer.insert(navn.to_string(), dokument);
     }
@@ -664,13 +666,48 @@ async fn http_innsyn_validerer_sporingslogg_og_lager_nedlastinger() {
         .unwrap();
     assert!(!disposition.contains(B));
     let filer = zip_json_filer(response).await;
-    assert_eq!(filer["hendelser.json"]["uttrekk"], json!("hendelser"));
-    assert_eq!(filer["hendelser.json"]["identitetsnummer"], json!(B));
-    assert_eq!(filer["bekreftelser.json"]["uttrekk"], json!("bekreftelser"));
     assert_eq!(
-        filer["profileringer.json"]["uttrekk"],
+        filer["hendelser.json"]["utrekk-info"]["uttrekk"],
+        json!("hendelser")
+    );
+    assert_eq!(
+        filer["hendelser.json"]["utrekk-info"]["identitetsnummer"],
+        json!(B)
+    );
+    assert_eq!(
+        filer["hendelser.json"]["utrekk-info"]["identitetsnumre"],
+        json!([A, B])
+    );
+    assert_eq!(
+        filer["bekreftelser.json"]["utrekk-info"]["uttrekk"],
+        json!("bekreftelser")
+    );
+    assert_eq!(
+        filer["profileringer.json"]["utrekk-info"]["uttrekk"],
         json!("profileringer")
     );
+    let generert = &filer["hendelser.json"]["utrekk-info"]["generert"];
+    assert_eq!(
+        filer["bekreftelser.json"]["utrekk-info"]["generert"],
+        *generert
+    );
+    assert_eq!(
+        filer["profileringer.json"]["utrekk-info"]["generert"],
+        *generert
+    );
+    assert_eq!(
+        filer["hendelser.json"]["doc"],
+        json!({
+            "intern.v1.startet": "En arbeidssøkerperiode starter hvis ingen periode allerede er aktiv.",
+            "intern.v1.avsluttet": "En arbeidssøkerperiode avsluttes.",
+            "intern.v1.avvist": "Et forsøk på å starte en arbeidssøkerperiode avvises.",
+            "intern.v1.opplysninger_om_arbeidssoeker": "Opplysninger om arbeidssøkeren sendes inn."
+        })
+    );
+    for navn in ["hendelser.json", "bekreftelser.json", "profileringer.json"] {
+        assert!(filer[navn].get("arbeidssoekerIder").is_none());
+        assert!(filer[navn].get("periodeIder").is_none());
+    }
     assert_eq!(
         sporingslogg.meldinger.lock().unwrap().as_slice(),
         [(
