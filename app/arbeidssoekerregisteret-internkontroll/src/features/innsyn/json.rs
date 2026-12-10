@@ -52,6 +52,33 @@ pub fn kontrollert_melding(innhold: Value) -> Value {
     element(Some(Ok(innhold)))
 }
 
+/// Formaterer tidsfeltene i en bekreftelse slik de vises i `bekreftelser.json`.
+pub fn konverter_bekreftelse_tidspunkter(melding: &mut Value) {
+    for path in [
+        &["melding", "svar", "sendtInnAv", "tidspunkt"][..],
+        &["melding", "svar", "gjelderFra"][..],
+        &["melding", "svar", "gjelderTil"][..],
+    ] {
+        let Some(tidspunkt) = path
+            .iter()
+            .try_fold(&mut *melding, |verdi, felt| verdi.get_mut(*felt))
+        else {
+            continue;
+        };
+        let Some(millis) = tidspunkt.as_i64() else {
+            continue;
+        };
+        let Ok(tid) = ::types::time::from_unix_millis(millis) else {
+            continue;
+        };
+        let Ok(tekst) = tid.format(&time::format_description::well_known::Rfc3339) else {
+            continue;
+        };
+
+        *tidspunkt = Value::String(tekst);
+    }
+}
+
 fn element(innhold: Option<Result<Value, &[u8]>>) -> Value {
     match innhold {
         Some(Ok(verdi)) => json!({ "melding": verdi }),
@@ -115,6 +142,152 @@ fn konverter_tidspunkt(tidspunkt: Option<&mut Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn konverterer_tidspunkter_fra_dekodet_avro_bekreftelse() {
+        use apache_avro::types::Value as AvroValue;
+
+        let schema = apache_avro::Schema::parse_str(
+            r#"
+            {
+              "type": "record",
+              "name": "Bekreftelse",
+              "fields": [{
+                "name": "svar",
+                "type": {
+                  "type": "record",
+                  "name": "Svar",
+                  "fields": [
+                    {
+                      "name": "sendtInnAv",
+                      "type": {
+                        "type": "record",
+                        "name": "SendtInnAv",
+                        "fields": [{
+                          "name": "tidspunkt",
+                          "type": {"type": "long", "logicalType": "timestamp-millis"}
+                        }]
+                      }
+                    },
+                    {"name": "gjelderFra", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+                    {"name": "gjelderTil", "type": {"type": "long", "logicalType": "timestamp-millis"}}
+                  ]
+                }
+              }]
+            }
+            "#,
+        )
+        .expect("gyldig Avro-skjema");
+        let verdi = AvroValue::Record(vec![(
+            "svar".into(),
+            AvroValue::Record(vec![
+                (
+                    "sendtInnAv".into(),
+                    AvroValue::Record(vec![(
+                        "tidspunkt".into(),
+                        AvroValue::TimestampMillis(1_749_143_865_741),
+                    )]),
+                ),
+                (
+                    "gjelderFra".into(),
+                    AvroValue::TimestampMillis(1_749_143_865_741),
+                ),
+                (
+                    "gjelderTil".into(),
+                    AvroValue::TimestampMillis(1_749_143_865_741),
+                ),
+            ]),
+        )]);
+        let mut writer = apache_avro::Writer::new(&schema, Vec::new()).expect("Avro-skriver");
+        writer.append_value(verdi).expect("Avro-koding");
+        let encoded = writer.into_inner().expect("Avro-koding");
+        let decoded = apache_avro::Reader::new(&encoded[..])
+            .expect("Avro-leser")
+            .next()
+            .expect("Avro-record")
+            .expect("Avro-dekoding");
+        let json = Value::try_from(decoded).expect("Avro til JSON");
+        let mut melding = json!({ "melding": json });
+
+        konverter_bekreftelse_tidspunkter(&mut melding);
+
+        assert_eq!(
+            melding["melding"]["svar"]["sendtInnAv"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+        assert_eq!(
+            melding["melding"]["svar"]["gjelderFra"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+        assert_eq!(
+            melding["melding"]["svar"]["gjelderTil"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+    }
+
+    #[test]
+    fn bekreftelsesdatoer_beholder_ugyldige_og_andre_verdier() {
+        let mut melding = json!({
+            "melding": {
+                "svar": {
+                    "sendtInnAv": {"tidspunkt": null},
+                    "gjelderFra": "1749143865741",
+                    "gjelderTil": 1749143865741.0,
+                    "annet": 1749143865741_i64
+                },
+                "annet": 1749143865741_i64
+            }
+        });
+
+        konverter_bekreftelse_tidspunkter(&mut melding);
+
+        assert_eq!(
+            melding["melding"]["svar"]["sendtInnAv"]["tidspunkt"],
+            Value::Null
+        );
+        assert_eq!(
+            melding["melding"]["svar"]["gjelderFra"],
+            json!("1749143865741")
+        );
+        assert_eq!(
+            melding["melding"]["svar"]["gjelderTil"],
+            json!(1749143865741.0)
+        );
+        assert_eq!(
+            melding["melding"]["svar"]["annet"],
+            json!(1749143865741_i64)
+        );
+        assert_eq!(melding["melding"]["annet"], json!(1749143865741_i64));
+
+        let mut manglende = json!({ "melding": { "svar": {} } });
+        konverter_bekreftelse_tidspunkter(&mut manglende);
+        assert_eq!(manglende, json!({ "melding": { "svar": {} } }));
+    }
+
+    #[test]
+    fn bekreftelsesdatoer_beholder_i64_utenfor_tidsintervallet() {
+        let mut melding = json!({
+            "melding": {
+                "svar": {
+                    "sendtInnAv": {"tidspunkt": i64::MIN},
+                    "gjelderFra": i64::MAX,
+                    "gjelderTil": 1749143865741_i64
+                }
+            }
+        });
+
+        konverter_bekreftelse_tidspunkter(&mut melding);
+
+        assert_eq!(
+            melding["melding"]["svar"]["sendtInnAv"]["tidspunkt"],
+            json!(i64::MIN)
+        );
+        assert_eq!(melding["melding"]["svar"]["gjelderFra"], json!(i64::MAX));
+        assert_eq!(
+            melding["melding"]["svar"]["gjelderTil"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+    }
 
     #[test]
     fn json_innhold_kommer_med_uten_kafka_felter() {

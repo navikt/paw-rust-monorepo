@@ -37,7 +37,10 @@ use super::{
     egenvurderinger::finn_egenvurderinger,
     hendelser::finn_hendelser,
     innhold::{InnholdFeil, hent_innhold},
-    json::{JsonFeil, avro_melding, json_melding, kontrollert_melding},
+    json::{
+        JsonFeil, avro_melding, json_melding, kontrollert_melding,
+        konverter_bekreftelse_tidspunkter,
+    },
     kafka_henting::{KafkaHentingFeil, Plassering, hent_fra_kafka},
     melding::{Melding, sorter},
     perioder::finn_periode_ider,
@@ -248,7 +251,10 @@ pub async fn bekreftelser(
     }
     sorter(&mut bekreftelser);
 
-    let meldinger = avro_meldinger(&mut *conn, avro, &bekreftelser).await?;
+    let mut meldinger = avro_meldinger(&mut *conn, avro, &bekreftelser).await?;
+    for melding in &mut meldinger {
+        konverter_bekreftelse_tidspunkter(melding);
+    }
     let innhold = json!({
         "bekreftelser": { "topic": bekreftelse.navn, "meldinger": meldinger },
     });
