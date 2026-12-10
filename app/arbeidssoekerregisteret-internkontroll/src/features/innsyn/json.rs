@@ -47,9 +47,26 @@ pub async fn avro_melding(avro: &AvroDecoder, innhold: Option<&[u8]>) -> Result<
 }
 
 /// Innhold som allerede er kontrollert og gjort om til JSON, som profileringer
-/// hentet fra Kafka.
-pub fn kontrollert_melding(innhold: Value) -> Value {
+/// hentet fra Kafka. Formaterer profileringens Avro-tidspunkter før eksport.
+pub fn profilering_melding(mut innhold: Value) -> Value {
+    konverter_profilering_tidspunkter(&mut innhold);
     element(Some(Ok(innhold)))
+}
+
+/// Formaterer profileringens Avro-tidspunkter i rå JSON.
+pub fn konverter_profilering_tidspunkter(melding: &mut Value) {
+    for path in [
+        &["sendtInnAv", "tidspunkt"][..],
+        &["sendtInnAv", "tidspunktFraKilde", "tidspunkt"][..],
+    ] {
+        let Some(tidspunkt) = path
+            .iter()
+            .try_fold(&mut *melding, |verdi, felt| verdi.get_mut(*felt))
+        else {
+            continue;
+        };
+        konverter_unix_millis_felt(tidspunkt);
+    }
 }
 
 /// Formaterer tidsfeltene i en bekreftelse slik de vises i `bekreftelser.json`.
@@ -65,18 +82,22 @@ pub fn konverter_bekreftelse_tidspunkter(melding: &mut Value) {
         else {
             continue;
         };
-        let Some(millis) = tidspunkt.as_i64() else {
-            continue;
-        };
-        let Ok(tid) = ::types::time::from_unix_millis(millis) else {
-            continue;
-        };
-        let Ok(tekst) = tid.format(&time::format_description::well_known::Rfc3339) else {
-            continue;
-        };
-
-        *tidspunkt = Value::String(tekst);
+        konverter_unix_millis_felt(tidspunkt);
     }
+}
+
+fn konverter_unix_millis_felt(tidspunkt: &mut Value) {
+    let Some(millis) = tidspunkt.as_i64() else {
+        return;
+    };
+    let Ok(tid) = ::types::time::from_unix_millis(millis) else {
+        return;
+    };
+    let Ok(tekst) = tid.format(&time::format_description::well_known::Rfc3339) else {
+        return;
+    };
+
+    *tidspunkt = Value::String(tekst);
 }
 
 fn element(innhold: Option<Result<Value, &[u8]>>) -> Value {
@@ -300,6 +321,32 @@ mod tests {
         let verdi = json_melding(Some(b"ikke json"));
         assert_eq!(verdi["meldingBase64"], json!(STANDARD.encode(b"ikke json")));
         assert!(verdi.get("melding").is_none());
+    }
+
+    #[test]
+    fn profilering_melding_formaterer_bare_avro_tidsfelter() {
+        let verdi = profilering_melding(json!({
+            "sendtInnAv": {
+                "tidspunkt": 1749143865741_i64,
+                "tidspunktFraKilde": { "tidspunkt": 1749143865741_i64 },
+                "annet": 1749143865741_i64
+            },
+            "annet": 1749143865741_i64
+        }));
+
+        assert_eq!(
+            verdi["melding"]["sendtInnAv"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+        assert_eq!(
+            verdi["melding"]["sendtInnAv"]["tidspunktFraKilde"]["tidspunkt"],
+            json!("2025-06-05T17:17:45.741Z")
+        );
+        assert_eq!(
+            verdi["melding"]["sendtInnAv"]["annet"],
+            json!(1749143865741_i64)
+        );
+        assert_eq!(verdi["melding"]["annet"], json!(1749143865741_i64));
     }
 
     #[test]
