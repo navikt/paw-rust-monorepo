@@ -3,7 +3,7 @@
 
 use std::io::{Cursor, Write};
 
-use serde_json::Value;
+use serde::Serialize;
 use zip::{CompressionMethod, ZipWriter, result::ZipError, write::SimpleFileOptions};
 
 #[derive(Debug, thiserror::Error)]
@@ -17,7 +17,7 @@ pub enum ZipFeil {
 }
 
 /// Hvert dokument blir én pretty-printed JSON-fil med navnet som er oppgitt.
-pub fn pakk(dokumenter: &[(&str, &Value)]) -> Result<Vec<u8>, ZipFeil> {
+pub fn pakk<T: Serialize>(dokumenter: &[(&str, T)]) -> Result<Vec<u8>, ZipFeil> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let valg = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     for (filnavn, dokument) in dokumenter {
@@ -30,7 +30,7 @@ pub fn pakk(dokumenter: &[(&str, &Value)]) -> Result<Vec<u8>, ZipFeil> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use zip::ZipArchive;
 
     #[test]

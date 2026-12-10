@@ -1,7 +1,6 @@
 //! Uttrekket, steg for steg. Hvert steg er en egen funksjon i en egen fil med
-//! én enkel SQL-spørring mot én tabell. Det stegene fant om personen
-//! (identitetsnumre, arbeidssøker-ID-er og periode-ID-er) står øverst i hver
-//! fil, så det kan kontrolleres.
+//! én enkel SQL-spørring mot én tabell. Identitetsnummeret og koblede
+//! identitetsnumre står i «utrekk-info» øverst i hver fil.
 //!
 //! 0.  topicnavn → topic-ID (`topics.rs`)
 //! 1.  identitetsnummer → arbeidssøker-ID-er (`arbeidssoeker_ider.rs`)
@@ -27,6 +26,7 @@ use std::collections::BTreeSet;
 
 use paw_kafka::kafka_config::KafkaConfig;
 use schema_registry_converter::async_impl::avro::AvroDecoder;
+use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
@@ -73,14 +73,73 @@ pub struct Uttrekk {
     pub bekreftelser: Value,
     pub profileringer: Value,
     pub antall_meldinger: usize,
+    generert: String,
+    identitetsnummer: String,
+    identitetsnumre: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct UttrekkInfo<'a> {
+    uttrekk: &'static str,
+    generert: &'a str,
+    identitetsnummer: &'a str,
+    identitetsnumre: &'a [String],
+}
+
+#[derive(Serialize)]
+struct HendelseDokumentasjon {
+    #[serde(rename = "intern.v1.startet")]
+    startet: &'static str,
+    #[serde(rename = "intern.v1.avsluttet")]
+    avsluttet: &'static str,
+    #[serde(rename = "intern.v1.avvist")]
+    avvist: &'static str,
+    #[serde(rename = "intern.v1.opplysninger_om_arbeidssoeker")]
+    opplysninger_om_arbeidssoeker: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct UttrekkDokument<'a> {
+    #[serde(rename = "utrekk-info")]
+    uttrekk_info: UttrekkInfo<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    doc: Option<&'static HendelseDokumentasjon>,
+    #[serde(flatten)]
+    innhold: &'a Value,
+}
+
+static HENDELSE_DOKUMENTASJON: HendelseDokumentasjon = HendelseDokumentasjon {
+    startet: "En arbeidssøkerperiode starter hvis ingen periode allerede er aktiv.",
+    avsluttet: "En arbeidssøkerperiode avsluttes.",
+    avvist: "Et forsøk på å starte en arbeidssøkerperiode avvises.",
+    opplysninger_om_arbeidssoeker: "Opplysninger om arbeidssøkeren sendes inn.",
+};
+
 impl Uttrekk {
-    pub fn filer(&self) -> [(&'static str, &Value); 3] {
+    pub fn filer(&self) -> [(&'static str, UttrekkDokument<'_>); 3] {
+        let dokument = |navn, innhold, doc| UttrekkDokument {
+            uttrekk_info: UttrekkInfo {
+                uttrekk: navn,
+                generert: &self.generert,
+                identitetsnummer: &self.identitetsnummer,
+                identitetsnumre: &self.identitetsnumre,
+            },
+            doc,
+            innhold,
+        };
         [
-            ("hendelser.json", &self.hendelser),
-            ("bekreftelser.json", &self.bekreftelser),
-            ("profileringer.json", &self.profileringer),
+            (
+                "hendelser.json",
+                dokument("hendelser", &self.hendelser, Some(&HENDELSE_DOKUMENTASJON)),
+            ),
+            (
+                "bekreftelser.json",
+                dokument("bekreftelser", &self.bekreftelser, None),
+            ),
+            (
+                "profileringer.json",
+                dokument("profileringer", &self.profileringer, None),
+            ),
         ]
     }
 }
@@ -116,7 +175,12 @@ pub async fn lag_uttrekk(
     // Steg 3
     let periode_ider = finn_alle_periode_ider(&mut *conn, topics.hendelselogg, &person).await?;
 
-    let om_personen = om_personen(identitetsnummer, &person, &periode_ider);
+    let generert = ::types::time::format_rfc3339(OffsetDateTime::now_utc());
+    let identitetsnumre = person
+        .identitetsnumre
+        .iter()
+        .map(|nummer| nummer.as_ref().to_string())
+        .collect();
     let (hendelser, antall_hendelser) =
         hendelser(&mut *conn, topics.hendelselogg, &person.arbeidssoeker_ider).await?;
     let (bekreftelser, antall_bekreftelser) =
@@ -125,10 +189,13 @@ pub async fn lag_uttrekk(
         profileringer(&mut *conn, &topics, avro, kafka_config, &periode_ider).await?;
 
     Ok(Some(Uttrekk {
-        hendelser: dokument("hendelser", &om_personen, hendelser),
-        bekreftelser: dokument("bekreftelser", &om_personen, bekreftelser),
-        profileringer: dokument("profileringer", &om_personen, profileringer),
+        hendelser,
+        bekreftelser,
+        profileringer,
         antall_meldinger: antall_hendelser + antall_bekreftelser + antall_profileringer,
+        generert,
+        identitetsnummer: identitetsnummer.as_ref().to_string(),
+        identitetsnumre,
     }))
 }
 
@@ -257,30 +324,48 @@ async fn avro_meldinger(
     Ok(json)
 }
 
-/// Feltene om personen som står øverst i hver fil.
-fn om_personen(
-    identitetsnummer: &Identitetsnummer,
-    person: &Person,
-    periode_ider: &BTreeSet<ArbeidssoekerperiodeId>,
-) -> Value {
-    json!({
-        "generert": ::types::time::format_rfc3339(OffsetDateTime::now_utc()),
-        "identitetsnummer": identitetsnummer.as_ref(),
-        "identitetsnumre": person.identitetsnumre.iter().map(AsRef::<str>::as_ref).collect::<Vec<_>>(),
-        "arbeidssoekerIder": person.arbeidssoeker_ider.iter().map(|id| id.0).collect::<Vec<_>>(),
-        "periodeIder": periode_ider.iter().map(|id| id.0).collect::<Vec<_>>(),
-    })
-}
+#[cfg(test)]
+mod tests {
+    use std::io::{Cursor, Read};
 
-/// Setter sammen ett dokument: navnet på uttrekket, feltene om personen og innholdet.
-fn dokument(navn: &str, om_personen: &Value, innhold: Value) -> Value {
-    let mut dokument = serde_json::Map::new();
-    dokument.insert("uttrekk".into(), json!(navn));
-    if let Value::Object(om_personen) = om_personen {
-        dokument.extend(om_personen.clone());
+    use super::*;
+
+    #[test]
+    fn filer_pakkes_med_info_forst_og_doc_bare_i_hendelser() {
+        let uttrekk = Uttrekk {
+            hendelser: json!({"hendelseslogg": {"meldinger": []}}),
+            bekreftelser: json!({"bekreftelser": {"meldinger": []}}),
+            profileringer: json!({"profileringer": {"meldinger": []}}),
+            antall_meldinger: 0,
+            generert: "tidspunkt".into(),
+            identitetsnummer: "00000000000".into(),
+            identitetsnumre: vec!["00000000000".into()],
+        };
+        let filer = uttrekk.filer();
+        let bytes = super::super::zip::pakk(&filer).unwrap();
+        let mut arkiv = ::zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+
+        for (navn, har_doc, innholdsblokk) in [
+            ("hendelser.json", true, "hendelseslogg"),
+            ("bekreftelser.json", false, "bekreftelser"),
+            ("profileringer.json", false, "profileringer"),
+        ] {
+            let mut tekst = String::new();
+            arkiv
+                .by_name(navn)
+                .unwrap()
+                .read_to_string(&mut tekst)
+                .unwrap();
+            assert!(tekst.starts_with("{\n  \"utrekk-info\": {"));
+            assert!(tekst.contains("00000000000"));
+            assert_eq!(tekst.contains("\n  \"doc\": {"), har_doc);
+            if har_doc {
+                assert!(tekst.contains("\n  },\n  \"doc\": {"));
+                assert!(
+                    tekst.find("\n  \"doc\": {").unwrap()
+                        < tekst.find(&format!("\n  \"{innholdsblokk}\": {{")).unwrap()
+                );
+            }
+        }
     }
-    if let Value::Object(innhold) = innhold {
-        dokument.extend(innhold);
-    }
-    Value::Object(dokument)
 }
