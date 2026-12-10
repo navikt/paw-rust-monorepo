@@ -22,6 +22,8 @@ use types::{identitetsnummer::Identitetsnummer, nav_ident::NavIdent};
 
 use super::{
     aarsak::Aarsak,
+    json::JsonFeil,
+    profilering_kontroll::ProfileringKontrollFeil,
     side,
     sporingslogg::{self, Sporingslogg},
     topics::Topicnavn,
@@ -130,6 +132,24 @@ async fn last_ned(
             );
         }
         Err(feil) => {
+            let uleselig_id = match &feil {
+                UttrekkFeil::UlesbarMelding(id)
+                | UttrekkFeil::Json(JsonFeil::Ulesbar(id))
+                | UttrekkFeil::ProfileringKontroll(ProfileringKontrollFeil::Ulesbar(id)) => {
+                    Some(id)
+                }
+                _ => None,
+            };
+            if let Some(id) = uleselig_id {
+                tracing::error!(
+                    record_metadata_id = %id,
+                    "Innsynsuttrekk stoppet fordi en melding ikke kunne leses"
+                );
+                let tekst = format!(
+                    "Uttrekket ble ikke laget fordi en melding ikke kunne leses. Oppgi record_metadata_id {id} ved feilsøking."
+                );
+                return feilside(StatusCode::INTERNAL_SERVER_ERROR, &tekst);
+            }
             tracing::error!(nav_ident, %feil, "Innsynsuttrekk feilet");
             return feilside(
                 StatusCode::INTERNAL_SERVER_ERROR,
