@@ -5,5 +5,5 @@ edition.workspace = true
 
 [dependencies]
 types = { path = "../../domain/types" }
-rustls = { workspace = true, features = ["tls12"] }
 thiserror = { workspace = true }
+time = { workspace = true }

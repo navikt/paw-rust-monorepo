@@ -52,14 +52,10 @@ mod nais {
     use std::sync::Arc;
 
     use paw_audit_logging::{AuditEvent, AuditLogger};
-    use rustls::RootCertStore;
-    use rustls::pki_types::{CertificateDer, pem::PemObject};
     use types::{identitetsnummer::Identitetsnummer, nav_ident::NavIdent};
 
     use super::Sporingslogg;
 
-    /// CA-pakken Nais monterer i podden.
-    const CA_PAKKE: &str = "/etc/ssl/certs/ca-certificates.crt";
     const APPNAVN: &str = "arbeidssoekerregisteret-internkontroll";
 
     impl Sporingslogg for AuditLogger {
@@ -91,29 +87,17 @@ mod nais {
     /// Feiler oppsettet, starter appen likevel, men alle innsynsuttrekk
     /// stoppes til feilen er rettet.
     pub fn fra_miljo() -> Arc<dyn Sporingslogg> {
-        match audit_logger() {
+        let appnavn = std::env::var("NAIS_APP_NAME").unwrap_or_else(|_| APPNAVN.to_owned());
+        match AuditLogger::new(appnavn) {
             Ok(logger) => Arc::new(logger),
             Err(feil) => {
                 tracing::error!(
-                    feil,
+                    %feil,
                     "Kunne ikke sette opp sporingslogg, innsynsuttrekk er stengt"
                 );
-                Arc::new(IkkeTilgjengelig(feil))
+                Arc::new(IkkeTilgjengelig(feil.to_string()))
             }
         }
-    }
-
-    fn audit_logger() -> Result<AuditLogger, String> {
-        let sertifikater = CertificateDer::pem_file_iter(CA_PAKKE)
-            .map_err(|feil| format!("kunne ikke lese {CA_PAKKE}: {feil}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|feil| format!("ugyldig sertifikat i {CA_PAKKE}: {feil}"))?;
-        let mut rotsertifikater = RootCertStore::empty();
-        let (lagt_til, _) = rotsertifikater.add_parsable_certificates(sertifikater);
-        if lagt_til == 0 {
-            return Err(format!("ingen brukbare sertifikater i {CA_PAKKE}"));
-        }
-        AuditLogger::new(APPNAVN, rotsertifikater).map_err(|feil| feil.to_string())
     }
 }
 

@@ -1,12 +1,11 @@
 use std::{
     io::Write,
     net::{TcpStream, ToSocketAddrs},
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
 use thiserror::Error;
+use time::{OffsetDateTime, macros::format_description};
 use types::{identitetsnummer::Identitetsnummer, nav_ident::NavIdent};
 
 const HOST: &str = "audit.nais";
@@ -27,49 +26,44 @@ pub enum AuditEvent {
 pub enum AuditError {
     #[error("Ugyldig applikasjonsnavn for syslog")]
     UgyldigAppnavn,
-    #[error("Maskinklokken er før Unix-epoken")]
+    #[error("Kunne ikke finne et gyldig hostnavn for syslog")]
+    UgyldigHostnavn,
+    #[error("Ugyldig maskinklokke for syslog")]
     UgyldigKlokke,
+    #[error("Sporingshendelsen inneholder ugyldige tegn")]
+    UgyldigMelding,
     #[error("Sporingshendelsen er for stor")]
     MeldingForStor,
     #[error("Kunne ikke koble til mottaket for sporingslogg")]
     Tilkobling,
-    #[error("Kunne ikke opprette en verifisert TLS-forbindelse til mottaket for sporingslogg")]
-    Tls,
     #[error("Kunne ikke skrive sporingshendelsen til forbindelsen")]
     Sending,
 }
 
 pub struct AuditLogger {
     appnavn: String,
-    tls: Arc<ClientConfig>,
+    hostnavn: String,
 }
 
 impl AuditLogger {
-    pub fn new(
-        appnavn: impl Into<String>,
-        rotsertifikater: RootCertStore,
-    ) -> Result<Self, AuditError> {
+    pub fn new(appnavn: impl Into<String>) -> Result<Self, AuditError> {
         let appnavn = appnavn.into();
-        if appnavn.is_empty()
-            || appnavn.len() > 48
-            || !appnavn.bytes().all(|b| b.is_ascii_graphic())
-        {
+        if appnavn.len() > 48 || !gyldig_syslog_navn(&appnavn) {
             return Err(AuditError::UgyldigAppnavn);
         }
-        let tls = ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::aws_lc_rs::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|_| AuditError::Tls)?
-        .with_root_certificates(rotsertifikater)
-        .with_no_client_auth();
-        Ok(Self {
-            appnavn,
-            tls: Arc::new(tls),
-        })
+        let hostnavn = std::env::var("HOSTNAME")
+            .ok()
+            .filter(|navn| gyldig_syslog_navn(navn))
+            .or_else(|| {
+                let navn = std::fs::read_to_string("/proc/sys/kernel/hostname").ok()?;
+                let navn = navn.trim_end_matches('\n');
+                gyldig_syslog_navn(navn).then(|| navn.to_owned())
+            })
+            .ok_or(AuditError::UgyldigHostnavn)?;
+        Ok(Self { appnavn, hostnavn })
     }
 
-    /// Send en tilgangshendelse. Se [`Self::audit_log_med_event`] for vilkår.
+    /// Send en tilgangshendelse. Se [`Self::audit_log_med_event`] for krav til meldingen.
     pub fn audit_log(
         &self,
         melding: &str,
@@ -79,7 +73,7 @@ impl AuditLogger {
         self.audit_log_med_event(melding, aktor_ident, sluttbruker_ident, AuditEvent::Access)
     }
 
-    /// Skriv en hendelse til TLS-forbindelsen. Kallet blokkerer og gir ingen kvittering fra ArcSight.
+    /// Send via TCP. Kallet blokkerer og gir ingen kvittering fra ArcSight.
     /// `melding` skal ikke inneholde personopplysninger.
     pub fn audit_log_med_event(
         &self,
@@ -95,10 +89,10 @@ impl AuditLogger {
         {
             return Err(AuditError::MeldingForStor);
         }
-        let end = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
+        let tidspunkt = OffsetDateTime::now_utc();
+        let end = u128::try_from(tidspunkt.unix_timestamp_nanos())
             .map_err(|_| AuditError::UgyldigKlokke)?
-            .as_millis();
+            / 1_000_000;
         let cef = format_cef(
             &self.appnavn,
             melding,
@@ -107,32 +101,31 @@ impl AuditLogger {
             event,
             end,
         );
-        self.send_cef(&cef)
+        self.send_cef(&cef, tidspunkt)
     }
 
-    fn send_cef(&self, cef: &str) -> Result<(), AuditError> {
-        let frame = syslog_frame(&self.appnavn, cef)?;
+    fn send_cef(&self, cef: &str, tidspunkt: OffsetDateTime) -> Result<(), AuditError> {
+        let frame = syslog_frame(&self.hostnavn, &self.appnavn, tidspunkt, cef)?;
         let mut socket = (HOST, PORT)
             .to_socket_addrs()
             .map_err(|_| AuditError::Tilkobling)?
             .find_map(|addr| TcpStream::connect_timeout(&addr, TIMEOUT).ok())
             .ok_or(AuditError::Tilkobling)?;
         socket
-            .set_read_timeout(Some(TIMEOUT))
-            .map_err(|_| AuditError::Tilkobling)?;
-        socket
             .set_write_timeout(Some(TIMEOUT))
             .map_err(|_| AuditError::Tilkobling)?;
-        let host = ServerName::try_from(HOST).map_err(|_| AuditError::Tls)?;
-        let mut tls = ClientConnection::new(self.tls.clone(), host).map_err(|_| AuditError::Tls)?;
-        tls.complete_io(&mut socket).map_err(|_| AuditError::Tls)?;
-        let mut stream = StreamOwned::new(tls, socket);
-        stream
+        socket
             .write_all(frame.as_bytes())
             .map_err(|_| AuditError::Sending)?;
-        stream.conn.send_close_notify();
-        stream.flush().map_err(|_| AuditError::Sending)
+        socket.flush().map_err(|_| AuditError::Sending)
     }
+}
+
+fn gyldig_syslog_navn(navn: &str) -> bool {
+    !navn.is_empty()
+        && navn
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
 }
 
 fn format_cef(
@@ -164,12 +157,25 @@ fn format_cef(
     )
 }
 
-fn syslog_frame(appnavn: &str, cef: &str) -> Result<String, AuditError> {
-    let message = format!("<14>1 - - {appnavn} - - - {cef}");
+fn syslog_frame(
+    hostnavn: &str,
+    appnavn: &str,
+    tidspunkt: OffsetDateTime,
+    cef: &str,
+) -> Result<String, AuditError> {
+    if cef.contains(['\r', '\n', '\0']) {
+        return Err(AuditError::UgyldigMelding);
+    }
+    let timestamp = tidspunkt
+        .format(format_description!(
+            "[month repr:short] [day padding:space] [hour]:[minute]:[second]"
+        ))
+        .map_err(|_| AuditError::UgyldigKlokke)?;
+    let message = format!("<14>{timestamp} {hostnavn} {appnavn}: {cef}\n");
     if message.len() > MAX_SYSLOG_BYTES {
         return Err(AuditError::MeldingForStor);
     }
-    Ok(format!("{} {message}", message.len()))
+    Ok(message)
 }
 
 #[cfg(test)]
@@ -195,18 +201,39 @@ mod tests {
     }
 
     #[test]
-    fn rammer_inn_syslog_med_bytelengde() {
+    fn rammer_inn_syslog_som_java() {
         assert_eq!(
-            syslog_frame("pog", "ø").unwrap(),
-            "22 <14>1 - - pog - - - ø"
+            syslog_frame(
+                "pod",
+                "paw",
+                time::macros::datetime!(2026-01-02 03:04:05 UTC),
+                "CEF:0|paw|AuditLogger|1.0|audit:access|Sporingslogg|INFO|msg=Lest ø"
+            )
+            .unwrap(),
+            "<14>Jan  2 03:04:05 pod paw: CEF:0|paw|AuditLogger|1.0|audit:access|Sporingslogg|INFO|msg=Lest ø\n"
         );
     }
 
     #[test]
     fn avviser_for_stor_syslog_melding() {
         assert!(matches!(
-            syslog_frame("pog", &"x".repeat(MAX_SYSLOG_BYTES)),
+            syslog_frame(
+                "pod",
+                "paw",
+                OffsetDateTime::UNIX_EPOCH,
+                &"x".repeat(MAX_SYSLOG_BYTES)
+            ),
             Err(AuditError::MeldingForStor)
         ));
+    }
+
+    #[test]
+    fn avviser_ra_kontrolltegn_i_syslog() {
+        for cef in ["msg=x\r", "msg=x\n", "msg=x\0"] {
+            assert!(matches!(
+                syslog_frame("pod", "paw", OffsetDateTime::UNIX_EPOCH, cef),
+                Err(AuditError::UgyldigMelding)
+            ));
+        }
     }
 }

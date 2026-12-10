@@ -112,7 +112,7 @@ async fn last_ned(
     )
     .await
     {
-        tracing::error!(nav_ident, %feil, "Innsynsuttrekk stoppet");
+        tracing::error!(%feil, "Innsynsuttrekk stoppet");
         return feilside(
             StatusCode::SERVICE_UNAVAILABLE,
             "Sporingsloggen svarte ikke, så uttrekket er stoppet. Ingen data er hentet. Prøv igjen senere.",

@@ -39,7 +39,6 @@ maud = { workspace = true }
 paw_oauth2_resource_server = { path = "../../lib/paw_oauth2_resource_server" }
 oauth2 = { path = "../../domain/oauth2" }
 reqwest = { workspace = true }
-rustls = { workspace = true }
 zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 tower-http = { workspace = true, features = ["set-header"] }
 
