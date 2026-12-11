@@ -1,5 +1,5 @@
-use crate::model::dao::statistics::KartleggingStatisticsRow;
 use crate::model::dao::statistics;
+use crate::model::dao::statistics::KartleggingStatisticsRow;
 use prometheus::{GaugeVec, register_gauge_vec};
 use sqlx::PgPool;
 use std::sync::LazyLock;

@@ -13,6 +13,7 @@ pub(crate) mod oppfolgingsperiode_process;
 pub(crate) mod opplysninger_process;
 pub(crate) mod periode_process;
 pub(crate) mod profilering_process;
+pub(crate) mod tiltak_process;
 
 #[allow(async_fn_in_trait)]
 pub trait PayloadProcessor {

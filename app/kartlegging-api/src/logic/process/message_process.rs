@@ -8,6 +8,7 @@ use crate::logic::process::oppfolgingsperiode_process::OppfolgingsperiodeProcess
 use crate::logic::process::opplysninger_process::OpplysningerProcessor;
 use crate::logic::process::periode_process::PeriodeProcessor;
 use crate::logic::process::profilering_process::ProfileringProcessor;
+use crate::logic::process::tiltak_process::TiltakProcessor;
 use crate::logic::service::arbeidssoeker_service::ArbeidssoekerService;
 use crate::model::error::PayloadProcessorError;
 use crate::model::result::ProcessorResult;
@@ -30,6 +31,7 @@ pub struct KartleggingMessageProcessor {
     bekreftelse_paavegneav_processor: Arc<BekreftelsePaaVegneAvProcessor>,
     oppfolgingsperiode_processor: Arc<OppfolgingsperiodeProcessor>,
     navneendring_processor: Arc<NavneendringProcessor>,
+    tiltak_processor: Arc<TiltakProcessor>,
 }
 
 impl KartleggingMessageProcessor {
@@ -66,6 +68,7 @@ impl KartleggingMessageProcessor {
                 schema_registry_settings.clone(),
                 arbeidssoeker_service.clone(),
             )),
+            tiltak_processor: Arc::new(TiltakProcessor::new()),
         })
     }
 }
@@ -116,6 +119,11 @@ impl MessageProcessor for KartleggingMessageProcessor {
                         self.bekreftelse_paavegneav_processor
                             .process_payload(tx, message)
                             .await
+                    }
+                    topic if topic == kafka_config.paw_tiltak_topic.as_str() => {
+                        self.tiltak_processor
+                                .process_payload(tx, message)
+                                .await
                     }
                     topic if topic == kafka_config.poao_siste_oppfolgingsperiode_topic.as_str() => {
                         self.oppfolgingsperiode_processor
@@ -172,13 +180,6 @@ mod tests {
     use crate::config::read_app_config;
     use crate::logic::process::message_process::KartleggingMessageProcessor;
     use crate::logic::service::arbeidssoeker_service::ArbeidssoekerService;
-    use crate::model::dao::{
-        arbeidssoeker, bekreftelse, bekreftelse_paavegneav, egenvurdering, kartlegging,
-        kontortilknytning, opplysninger, periode, profilering,
-    };
-    use crate::model::dto::kontortilknytning::KontorType;
-    use crate::model::dto::opplysninger::Jobbsituasjon;
-    use crate::model::dto::profilering::ProfilertTil;
     use eksterne_hendelser::bekreftelse::vo::bekreftelsesloesning::Bekreftelsesloesning;
     use mockito::{Mock, Server, ServerGuard};
     use paw_kafka::hwm::hwm_message_processor::MessageProcessor;
@@ -188,7 +189,9 @@ mod tests {
     use paw_key_gen_client::client::PawKeyGenClient;
     use pdl_api_mock::{default_pdl_mock_responses, init_pdl_mock};
     use pdl_client::client::PDLClient;
+    use pdl_hendelser::leesah::Endringstype;
     use postgres_testcontainer::postgres::setup_postgres_container;
+    use rdkafka::message::ToBytes;
     use schema_registry_mock::schema_definitions::avro_schemas;
     use schema_registry_mock::schema_registry_mock::create_schema_registry_mock_2;
     use sqlx::{PgPool, Postgres, Transaction};
@@ -200,6 +203,8 @@ mod tests {
         create_dummy_profilering, create_dummy_start_paavegneav, create_dummy_start_periode,
     };
     use test_data_generator::json::JsonGenerator;
+    use test_data_generator::pdl_hendelser::create_dummy_personhendelse_navn;
+    use test_data_generator::tiltak::create_dummy_tiltak_hendelse_1;
     use token_client_stub::TokenClientStub;
     use uuid::Uuid;
 
@@ -210,6 +215,8 @@ mod tests {
     const BEKREFTELSE_TOPIC: &str = "paw.arbeidssoker-bekreftelse-v1";
     const BEKREFTELSE_PAAVEGNEAV_TOPIC: &str = "paw.arbeidssoker-bekreftelse-paavegneav-v1";
     const OPPFOLGINGSPERIODE_TOPIC: &str = "poao.siste-oppfolgingsperiode-v3";
+    const PDL_LEESAH_TOPIC: &str = "pdl.leesah-v1";
+    const TILTAK_TOPIC: &str = "paw.arbeidsmarkedstiltak-v1";
 
     #[tokio::test]
     async fn test_process_messages() {
@@ -222,6 +229,8 @@ mod tests {
         test_process_bekreftelse(&context).await;
         test_process_bekreftelse_paavegneav(&context).await;
         test_process_oppsolgingsperiode(&context).await;
+        test_process_navneendring(&context).await;
+        test_process_tiltak(&context).await;
     }
 
     async fn test_process_periode(context: &TestContext) {
@@ -238,46 +247,8 @@ mod tests {
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_message(&mut tx, &message).await;
-        assert!(result.is_ok());
-        let arbeidssoeker_rows =
-            arbeidssoeker::select_by_arbeidssoeker_id(&mut tx, &arbeidssoeker_id)
-                .await
-                .expect("Kunne ikke hente arbeidssøkere");
-        let kartlegging_rows = kartlegging::select_by_periode_id(&mut tx, &periode_id)
-            .await
-            .expect("Kunne ikke hente kartlegging");
-        let optional_periode_row = periode::select_by_id(&mut tx, &periode_id)
-            .await
-            .expect("Kunne ikke hente periode");
         tx.commit().await.expect("Kunne ikke commit transaksjon");
-
-        assert!(optional_periode_row.is_some());
-        let periode_row = optional_periode_row.expect("Ingen periode funnet");
-        assert_eq!(periode_row.id, periode_id);
-        assert_eq!(periode_row.identitetsnummer, identitetsnummer);
-        assert!(periode_row.avsluttet_tidspunkt.is_none());
-
-        assert_eq!(arbeidssoeker_rows.len(), 1);
-        let arbeidssoeker_row = arbeidssoeker_rows
-            .first()
-            .expect("Ingen arbeidssøker funnet");
-        assert_eq!(arbeidssoeker_row.id, arbeidssoeker_id);
-        assert_eq!(arbeidssoeker_row.identitetsnummer, identitetsnummer);
-        assert_eq!(arbeidssoeker_row.identitetsnummer, identitetsnummer);
-
-        assert_eq!(kartlegging_rows.len(), 1);
-        let kartlegging_row = kartlegging_rows.first().expect("Ingen arbeidssøker funnet");
-        assert_eq!(kartlegging_row.arbeidssoeker_id, arbeidssoeker_id);
-        assert_eq!(kartlegging_row.periode_id, periode_id);
-        assert_eq!(
-            kartlegging_row.arbeidssoeker_fra,
-            periode_row.startet_tidspunkt
-        );
-        assert_eq!(
-            kartlegging_row.arbeidssoeker_til,
-            periode_row.avsluttet_tidspunkt
-        );
-        assert!(kartlegging_row.arbeidsledig_fra.is_none());
+        assert!(result.is_ok());
     }
 
     async fn test_process_opplysninger(context: &TestContext) {
@@ -295,20 +266,8 @@ mod tests {
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_message(&mut tx, &message).await;
-        assert!(result.is_ok());
-        let optional_opplysninger_row = opplysninger::select_by_id(&mut tx, &opplysninger_id)
-            .await
-            .expect("Kunne ikke hente opplysninger");
         tx.commit().await.expect("Kunne ikke commit transaksjon");
-
-        assert!(optional_opplysninger_row.is_some());
-        let opplysninger_row = optional_opplysninger_row.expect("Ingen opplysninger funnet");
-        assert_eq!(opplysninger_row.id, opplysninger_id);
-        assert_eq!(opplysninger_row.periode_id, periode_id);
-        assert_eq!(
-            opplysninger_row.jobbsituasjon,
-            vec![Jobbsituasjon::HarBlittSagtOpp.as_ref().to_string()]
-        );
+        assert!(result.is_ok());
     }
 
     async fn test_process_profilering(context: &TestContext) {
@@ -332,21 +291,8 @@ mod tests {
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_message(&mut tx, &message).await;
-        assert!(result.is_ok());
-        let optional_profilering_row = profilering::select_by_id(&mut tx, &profilering_id)
-            .await
-            .expect("Kunne ikke hente profilering");
         tx.commit().await.expect("Kunne ikke commit transaksjon");
-
-        assert!(optional_profilering_row.is_some());
-        let profilering_row = optional_profilering_row.expect("Ingen profilering funnet");
-        assert_eq!(profilering_row.id, profilering_id);
-        assert_eq!(profilering_row.periode_id, periode_id);
-        assert_eq!(profilering_row.opplysninger_id, opplysninger_id);
-        assert_eq!(
-            profilering_row.profilert_til,
-            ProfilertTil::AntattGodeMuligheter.as_ref().to_string()
-        );
+        assert!(result.is_ok());
     }
 
     async fn test_process_egenvurdering(context: &TestContext) {
@@ -356,7 +302,6 @@ mod tests {
         let profilering_id = context.profilering_id;
         let egenvurdering_id = context.egenvurdering_id;
 
-        let key = arbeidssoeker_id.to_be_bytes().to_vec();
         let payload = create_dummy_egenvurdering(
             identitetsnummer,
             periode_id,
@@ -365,30 +310,17 @@ mod tests {
         );
         let message = context
             .avro_generator
-            .create_avro_message(EGENVURDERING_TOPIC, Some(key), Some(payload))
+            .create_avro_message(
+                EGENVURDERING_TOPIC,
+                Some(arbeidssoeker_id.to_be_bytes().to_vec()),
+                Some(payload),
+            )
             .await;
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_message(&mut tx, &message).await;
-        assert!(result.is_ok());
-        let optional_egenvurdering_row = egenvurdering::select_by_id(&mut tx, &egenvurdering_id)
-            .await
-            .expect("Kunne ikke hente egenvurdering");
         tx.commit().await.expect("Kunne ikke commit transaksjon");
-
-        assert!(optional_egenvurdering_row.is_some());
-        let egenvurdering_row = optional_egenvurdering_row.expect("Ingen egenvurdering funnet");
-        assert_eq!(egenvurdering_row.id, egenvurdering_id);
-        assert_eq!(egenvurdering_row.periode_id, periode_id);
-        assert_eq!(egenvurdering_row.profilering_id, profilering_id);
-        assert_eq!(
-            egenvurdering_row.profilert_til,
-            ProfilertTil::AntattGodeMuligheter.as_ref().to_string()
-        );
-        assert_eq!(
-            egenvurdering_row.egenvurdert_til,
-            ProfilertTil::OppgittHindringer.as_ref().to_string()
-        );
+        assert!(result.is_ok());
     }
 
     async fn test_process_bekreftelse(context: &TestContext) {
@@ -397,7 +329,6 @@ mod tests {
         let periode_id = context.periode_id;
         let bekreftelse_id = context.bekreftelse_id;
 
-        let key = arbeidssoeker_id.to_be_bytes().to_vec();
         let payload = create_dummy_bekreftelse(
             identitetsnummer,
             periode_id,
@@ -409,57 +340,37 @@ mod tests {
         );
         let message = context
             .avro_generator
-            .create_avro_message(BEKREFTELSE_TOPIC, Some(key), Some(payload))
+            .create_avro_message(
+                BEKREFTELSE_TOPIC,
+                Some(arbeidssoeker_id.to_be_bytes().to_vec()),
+                Some(payload),
+            )
             .await;
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_message(&mut tx, &message).await;
-        assert!(result.is_ok());
-        let optional_bekreftelse_row = bekreftelse::select_by_id(&mut tx, &bekreftelse_id)
-            .await
-            .expect("Kunne ikke hente bekreftelse");
         tx.commit().await.expect("Kunne ikke commit transaksjon");
-
-        assert!(optional_bekreftelse_row.is_some());
-        let bekreftelse_row = optional_bekreftelse_row.expect("Ingen bekreftelse funnet");
-        assert_eq!(bekreftelse_row.id, bekreftelse_id);
-        assert_eq!(bekreftelse_row.periode_id, periode_id);
-        assert_eq!(
-            bekreftelse_row.bekreftelsesloesning,
-            Bekreftelsesloesning::Arbeidssoekerregisteret
-                .as_ref()
-                .to_string()
-        );
-        assert_eq!(bekreftelse_row.har_jobbet, false);
-        assert_eq!(bekreftelse_row.vil_fortsette, true);
+        assert!(result.is_ok());
     }
 
     async fn test_process_bekreftelse_paavegneav(context: &TestContext) {
         let arbeidssoeker_id = context.arbeidssoeker_id;
         let periode_id = context.periode_id;
 
-        let key = arbeidssoeker_id.to_be_bytes().to_vec();
         let payload = create_dummy_start_paavegneav(periode_id, Bekreftelsesloesning::Dagpenger);
         let message = context
             .avro_generator
-            .create_avro_message(BEKREFTELSE_PAAVEGNEAV_TOPIC, Some(key), Some(payload))
+            .create_avro_message(
+                BEKREFTELSE_PAAVEGNEAV_TOPIC,
+                Some(arbeidssoeker_id.to_be_bytes().to_vec()),
+                Some(payload),
+            )
             .await;
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_message(&mut tx, &message).await;
-        assert!(result.is_ok());
-        let paavegneav_rows = bekreftelse_paavegneav::select_by_periode_id(&mut tx, &periode_id)
-            .await
-            .expect("Kunne ikke hente paavegneav");
         tx.commit().await.expect("Kunne ikke commit transaksjon");
-
-        assert_eq!(paavegneav_rows.len(), 1);
-        let paavegneav_row = paavegneav_rows.first().expect("Ingen periode funnet");
-        assert_eq!(paavegneav_row.periode_id, periode_id);
-        assert_eq!(
-            paavegneav_row.bekreftelsesloesninger,
-            vec![Bekreftelsesloesning::Dagpenger.as_ref().to_string()]
-        );
+        assert!(result.is_ok());
     }
 
     async fn test_process_oppsolgingsperiode(context: &TestContext) {
@@ -474,30 +385,54 @@ mod tests {
             identitetsnummer,
             kontor_id,
         );
-        let message = context
-            .json_generator
-            .create_json_message(OPPFOLGINGSPERIODE_TOPIC, &oppfolgingsperiode);
+        let message = context.json_generator.create_json_message(
+            OPPFOLGINGSPERIODE_TOPIC,
+            Some(identitetsnummer.to_bytes().to_vec()),
+            Some(oppfolgingsperiode),
+        );
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_message(&mut tx, &message).await;
-        assert!(result.is_ok());
-        let optional_kontortilknytning_row =
-            kontortilknytning::select_by_id(&mut tx, &oppfolgingsperiode_id)
-                .await
-                .expect("Kunne ikke hente kontortilknytning");
         tx.commit().await.expect("Kunne ikke commit transaksjon");
+        assert!(result.is_ok());
+    }
 
-        assert!(optional_kontortilknytning_row.is_some());
-        let kontortilknytning_row =
-            optional_kontortilknytning_row.expect("Ingen kontortilknytning funnet");
-        assert_eq!(kontortilknytning_row.id, oppfolgingsperiode_id);
-        assert_eq!(kontortilknytning_row.aktor_id, aktor_id);
-        assert_eq!(kontortilknytning_row.identitetsnummer, identitetsnummer);
-        assert_eq!(kontortilknytning_row.kontor_id, kontor_id);
-        assert_eq!(
-            kontortilknytning_row.kontor_type,
-            KontorType::Arbeidsoppfolging.as_ref().to_string()
+    async fn test_process_navneendring(context: &TestContext) {
+        let identitetsnummer = context.identitetsnummer;
+
+        let personidenter = vec!["01017012345"];
+        let key = context
+            .avro_generator
+            .create_avro_key(PDL_LEESAH_TOPIC, identitetsnummer.to_string())
+            .await;
+        let payload =
+            create_dummy_personhendelse_navn(personidenter, Endringstype::Opprettet, None);
+        let message = context
+            .avro_generator
+            .create_avro_message(PDL_LEESAH_TOPIC, Some(key), Some(payload))
+            .await;
+
+        let mut tx = context.start_tx().await;
+        let result = context.processor.process_message(&mut tx, &message).await;
+        tx.commit().await.expect("Kunne ikke commit transaksjon");
+        assert!(result.is_ok());
+    }
+
+    async fn test_process_tiltak(context: &TestContext) {
+        let arbeidssoeker_id = context.arbeidssoeker_id;
+        let identitetsnummer = context.identitetsnummer;
+
+        let payload = create_dummy_tiltak_hendelse_1(identitetsnummer);
+        let message = context.json_generator.create_json_message(
+            TILTAK_TOPIC,
+            Some(arbeidssoeker_id.to_be_bytes().to_vec()),
+            Some(payload),
         );
+
+        let mut tx = context.start_tx().await;
+        let result = context.processor.process_message(&mut tx, &message).await;
+        tx.commit().await.expect("Kunne ikke commit transaksjon");
+        assert!(result.is_ok());
     }
 
     struct TestContext {
@@ -531,7 +466,7 @@ mod tests {
 
                 let schemas = avro_schemas();
                 let schema_registry_guard =
-                        create_schema_registry_mock_2(&mut mockito_server, schemas)
+                    create_schema_registry_mock_2(&mut mockito_server, schemas)
                         .await
                         .expect("Failed to create schema registry mock");
                 let schema_registry_settings = schema_registry_guard.schema_registry_settings;

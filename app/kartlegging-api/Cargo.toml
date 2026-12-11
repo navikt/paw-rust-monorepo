@@ -16,6 +16,8 @@ errors = { path = "../../domain/errors" }
 oauth2 = { path = "../../domain/oauth2" }
 eksterne_hendelser = { path = "../../domain/eksterne_hendelser" }
 dab_oppfolgingperioder = { path = "../../domain/dab_oppfolgingperioder" }
+tiltak_hendelser = { path = "../../domain/tiltak_hendelser" }
+mulighetsrommet = { path = "../../domain/mulighetsrommet" }
 pdl_hendelser = { path = "../../domain/pdl_hendelser", features = ["leesah"] }
 paw_rust_base = { path = "../../lib/paw_rust_base", features = ["axum"] }
 paw_observability = { path = "../../lib/paw_observability" }

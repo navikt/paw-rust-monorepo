@@ -1,0 +1,1 @@
+mod arbeidsledighet_v2_query;

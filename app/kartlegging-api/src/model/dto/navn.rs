@@ -8,7 +8,11 @@ pub struct Navn {
 }
 
 impl Navn {
-    pub fn new(fornavn: Option<String>, mellomnavn: Option<String>, etternavn: Option<String>) -> Self {
+    pub fn new(
+        fornavn: Option<String>,
+        mellomnavn: Option<String>,
+        etternavn: Option<String>,
+    ) -> Self {
         Self {
             fornavn: fornavn.and_then(Self::normalize),
             mellomnavn: mellomnavn.and_then(Self::normalize),
@@ -67,8 +71,8 @@ impl Default for Navn {
 impl PartialEq for Navn {
     fn eq(&self, other: &Self) -> bool {
         self.fornavn_eq(&other.fornavn)
-                && self.mellomnavn_eq(&other.mellomnavn)
-                && self.etternavn_eq(&other.etternavn)
+            && self.mellomnavn_eq(&other.mellomnavn)
+            && self.etternavn_eq(&other.etternavn)
     }
 
     fn ne(&self, other: &Self) -> bool {
@@ -78,7 +82,11 @@ impl PartialEq for Navn {
 
 impl From<&ArbeidssoekerRow> for Navn {
     fn from(row: &ArbeidssoekerRow) -> Self {
-        Self::new(row.fornavn.clone(), row.mellomnavn.clone(), row.etternavn.clone())
+        Self::new(
+            row.fornavn.clone(),
+            row.mellomnavn.clone(),
+            row.etternavn.clone(),
+        )
     }
 }
 
@@ -120,7 +128,11 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            let actual = Navn::new(Some(input.to_owned()), Some(input.to_owned()), Some(input.to_owned()));
+            let actual = Navn::new(
+                Some(input.to_owned()),
+                Some(input.to_owned()),
+                Some(input.to_owned()),
+            );
             assert_eq!(actual.fornavn().as_deref(), expected, "input: {input:?}");
             assert_eq!(actual.mellomnavn().as_deref(), expected, "input: {input:?}");
             assert_eq!(actual.etternavn().as_deref(), expected, "input: {input:?}");
@@ -137,7 +149,11 @@ mod tests {
 
     #[test]
     fn new_with_empty_fields_equals_default() {
-        let actual = Navn::new(Some(" ".to_owned()), Some("\t".to_owned()), Some(String::new()));
+        let actual = Navn::new(
+            Some(" ".to_owned()),
+            Some("\t".to_owned()),
+            Some(String::new()),
+        );
         assert_equality(&actual, &Navn::default(), true);
     }
 
@@ -148,7 +164,11 @@ mod tests {
             Some(" Ørn ".to_owned()),
             Some(" Ås ".to_owned()),
         );
-        let right = Navn::new(Some("æGIR".to_owned()), Some("øRN".to_owned()), Some("åS".to_owned()));
+        let right = Navn::new(
+            Some("æGIR".to_owned()),
+            Some("øRN".to_owned()),
+            Some("åS".to_owned()),
+        );
         assert_equality(&left, &right, true);
     }
 

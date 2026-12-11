@@ -94,6 +94,7 @@ mod tests {
     use crate::model::dto::kontortilknytning::KontorType;
     use dab_oppfolgingperioder::oppfolgingsperiode::Oppfolgingsperiode;
     use postgres_testcontainer::postgres::setup_postgres_container;
+    use rdkafka::message::ToBytes;
     use sqlx::{PgPool, Postgres, Transaction};
     use test_data_generator::dab_oppfolgingsperiode::{
         create_dummy_oppfolgingsperiode_avsluttet, create_dummy_oppfolgingsperiode_endret,
@@ -123,9 +124,11 @@ mod tests {
             identitetsnummer,
             kontor_id_1,
         );
-        let message = context
-            .json_generator
-            .create_json_message("poao.siste-oppfolgingsperiode-v3", &oppfolgingsperiode);
+        let message = context.json_generator.create_json_message(
+            "poao.siste-oppfolgingsperiode-v3",
+            Some(identitetsnummer.to_bytes().to_vec()),
+            Some(oppfolgingsperiode.clone()),
+        );
 
         let mut tx = context.start_tx().await;
         let result_1 = context.processor.process_payload(&mut tx, &message).await;
@@ -174,9 +177,11 @@ mod tests {
             identitetsnummer,
             kontor_id_2,
         );
-        let message = context
-            .json_generator
-            .create_json_message("poao.siste-oppfolgingsperiode-v3", &oppfolgingsperiode);
+        let message = context.json_generator.create_json_message(
+            "poao.siste-oppfolgingsperiode-v3",
+            Some(identitetsnummer.to_bytes().to_vec()),
+            Some(oppfolgingsperiode.clone()),
+        );
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_payload(&mut tx, &message).await;
@@ -223,9 +228,11 @@ mod tests {
             aktor_id,
             identitetsnummer,
         );
-        let message = context
-            .json_generator
-            .create_json_message("poao.siste-oppfolgingsperiode-v3", &oppfolgingsperiode);
+        let message = context.json_generator.create_json_message(
+            "poao.siste-oppfolgingsperiode-v3",
+            Some(identitetsnummer.to_bytes().to_vec()),
+            Some(oppfolgingsperiode.clone()),
+        );
 
         let mut tx = context.start_tx().await;
         let result = context.processor.process_payload(&mut tx, &message).await;

@@ -136,26 +136,26 @@ mod tests {
 
             let schemas = avro_schemas();
             let schema_registry_guard = create_schema_registry_mock_2(&mut mockito_server, schemas)
-                    .await
-                    .expect("Failed to create schema registry mock");
+                .await
+                .expect("Failed to create schema registry mock");
             let schema_registry_settings = schema_registry_guard.schema_registry_settings;
 
             let pdl_mock_responses = default_pdl_mock_responses();
             let pdl_mock_guard = init_pdl_mock(&mut mockito_server, pdl_mock_responses)
-                    .await
-                    .expect("Kunne ikke initialisere PDL mock server");
+                .await
+                .expect("Kunne ikke initialisere PDL mock server");
 
             let mut schema_registry_mocks = schema_registry_guard.mocks;
             let mut mocks = pdl_mock_guard.mocks;
             mocks.append(&mut schema_registry_mocks);
 
             let postgres_guard = setup_postgres_container()
-                    .await
-                    .expect("Failed to start Postgres container");
+                .await
+                .expect("Failed to start Postgres container");
             sqlx::migrate!("./migrations")
-                    .run(&postgres_guard.pg_pool)
-                    .await
-                    .expect("Failed to run migrations");
+                .run(&postgres_guard.pg_pool)
+                .await
+                .expect("Failed to run migrations");
 
             Self {
                 mockito_server,

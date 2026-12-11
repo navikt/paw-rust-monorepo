@@ -13,7 +13,7 @@
             {
                 "matchesJsonPath": {
                     "expression": "$.navEnhetId",
-                    "matches": "^(0617|4154)$"
+                    "matches": "^(1234|0617|4154)$"
                 }
             }
         ]

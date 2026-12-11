@@ -8,6 +8,8 @@ paw_avro_serde = { path = "../../lib/paw_avro_serde" }
 eksterne_hendelser = { path = "../../domain/eksterne_hendelser" }
 dab_oppfolgingperioder = { path = "../../domain/dab_oppfolgingperioder" }
 pdl_hendelser = { path = "../../domain/pdl_hendelser", features = ["leesah"] }
+tiltak_hendelser = { path = "../../domain/tiltak_hendelser" }
+mulighetsrommet = { path = "../../domain/mulighetsrommet" }
 types = { path = "../../domain/types" }
 
 uuid = { workspace = true, features = ["serde"] }
@@ -17,3 +19,11 @@ serde_json = { workspace = true }
 apache-avro = { workspace = true }
 rdkafka = { workspace = true }
 schema_registry_converter = { workspace = true }
+
+[dev-dependencies]
+paw_rust_base = { path = "../../lib/paw_rust_base" }
+paw_kafka = { path = "../../lib/paw_kafka" }
+nais_schema_registry = { path = "../../lib/nais_schema_registry" }
+
+anyhow = { workspace = true }
+tokio = { workspace = true }

@@ -10,3 +10,4 @@ pub(crate) mod opplysninger;
 pub(crate) mod periode;
 pub(crate) mod profilering;
 pub(crate) mod statistics;
+pub(crate) mod tiltak;

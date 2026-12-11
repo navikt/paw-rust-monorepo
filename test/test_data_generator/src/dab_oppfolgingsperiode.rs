@@ -4,11 +4,11 @@ use dab_oppfolgingperioder::oppfolgingsperiode::{
 };
 use uuid::Uuid;
 
-pub fn create_dummy_start_oppfolgingsperiode<'a>(
+pub fn create_dummy_start_oppfolgingsperiode(
     oppfolgingsperiode_id: Uuid,
-    aktor_id: &'a str,
-    identitetsnummer: &'a str,
-    kontor_id: &'a str,
+    aktor_id: &str,
+    identitetsnummer: &str,
+    kontor_id: &str,
 ) -> Oppfolgingsperiode {
     Oppfolgingsperiode::Startet(oppfolgingsperiode_endret(
         oppfolgingsperiode_id,
@@ -18,11 +18,11 @@ pub fn create_dummy_start_oppfolgingsperiode<'a>(
     ))
 }
 
-pub fn create_dummy_oppfolgingsperiode_endret<'a>(
+pub fn create_dummy_oppfolgingsperiode_endret(
     oppfolgingsperiode_id: Uuid,
-    aktor_id: &'a str,
-    identitetsnummer: &'a str,
-    kontor_id: &'a str,
+    aktor_id: &str,
+    identitetsnummer: &str,
+    kontor_id: &str,
 ) -> Oppfolgingsperiode {
     Oppfolgingsperiode::Endret(oppfolgingsperiode_endret(
         oppfolgingsperiode_id,
@@ -32,10 +32,10 @@ pub fn create_dummy_oppfolgingsperiode_endret<'a>(
     ))
 }
 
-pub fn create_dummy_oppfolgingsperiode_avsluttet<'a>(
+pub fn create_dummy_oppfolgingsperiode_avsluttet(
     oppfolgingsperiode_id: Uuid,
-    aktor_id: &'a str,
-    identitetsnummer: &'a str,
+    aktor_id: &str,
+    identitetsnummer: &str,
 ) -> Oppfolgingsperiode {
     Oppfolgingsperiode::Avsluttet(OppfolgingsperiodeAvsluttet {
         id: oppfolgingsperiode_id,
@@ -46,11 +46,11 @@ pub fn create_dummy_oppfolgingsperiode_avsluttet<'a>(
     })
 }
 
-fn oppfolgingsperiode_endret<'a>(
+fn oppfolgingsperiode_endret(
     oppfolgingsperiode_id: Uuid,
-    aktor_id: &'a str,
-    identitetsnummer: &'a str,
-    kontor_id: &'a str,
+    aktor_id: &str,
+    identitetsnummer: &str,
+    kontor_id: &str,
 ) -> OppfolgingsperiodeEndret {
     OppfolgingsperiodeEndret {
         id: oppfolgingsperiode_id,

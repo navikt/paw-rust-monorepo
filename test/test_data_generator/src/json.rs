@@ -12,12 +12,13 @@ impl JsonGenerator {
     pub fn create_json_message(
         &self,
         topic: &'static str,
-        payload: impl Serialize,
+        key: Option<Vec<u8>>,
+        payload: Option<impl Serialize>,
     ) -> OwnedMessage {
-        let payload = self.create_json_payload(payload);
+        let byte_payload = payload.map(|p| self.create_json_payload(p));
         OwnedMessage::new(
-            Some(payload),
-            Some("dummy-key".as_bytes().to_vec()),
+            byte_payload,
+            key,
             topic.to_string(),
             Timestamp::now(),
             0,

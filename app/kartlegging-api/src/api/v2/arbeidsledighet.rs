@@ -61,12 +61,14 @@ async fn finn_arbeidsledighet_v2(
         }
         QueryRequest::TilknyttetKontor(query) => {
             query.validate(&path)?;
-            query::arbeidsledighet_v2_query::finn_for_kontortilknytning_query_request(&mut tx, query)
-                .await
-                .map_err(|e| {
-                    tracing::error!("Feil ved spørring: {}", e);
-                    ProblemDetails::database_error(&path, "Spørring feilet")
-                })?
+            query::arbeidsledighet_v2_query::finn_for_kontortilknytning_query_request(
+                &mut tx, query,
+            )
+            .await
+            .map_err(|e| {
+                tracing::error!("Feil ved spørring: {}", e);
+                ProblemDetails::database_error(&path, "Spørring feilet")
+            })?
         }
     };
 
