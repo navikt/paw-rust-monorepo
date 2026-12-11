@@ -16,11 +16,13 @@ pub struct ArbeidssoekerV2 {
     pub mellomnavn: Option<String>,
     pub etternavn: Option<String>,
     #[serde(default, with = "::types::time::optional_utc")]
-    pub foerste_periode_startet: Option<OffsetDateTime>,
+    pub periode_startet: Option<OffsetDateTime>,
     #[serde(default, with = "::types::time::optional_utc")]
-    pub siste_periode_startet: Option<OffsetDateTime>,
+    pub aktiv_periode_startet: Option<OffsetDateTime>,
     #[serde(default, with = "::types::time::optional_utc")]
-    pub ikke_jobbet_siden: Option<OffsetDateTime>,
+    pub siste_bekreftelse_levert: Option<OffsetDateTime>,
+    #[serde(default, with = "::types::time::optional_date")]
+    pub ikke_jobbet_siden: Option<Date>,
     #[serde(default, with = "::types::time::optional_date")]
     pub helt_ledig_siden: Option<Date>,
     pub egenvurdert_til: Option<ProfilertTil>,

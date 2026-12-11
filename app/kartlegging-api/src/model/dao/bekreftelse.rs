@@ -83,9 +83,9 @@ pub async fn select_by_id(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn select_by_periode_id<'a>(
+pub async fn select_by_periode_id(
     tx: &mut Transaction<'_, Postgres>,
-    periode_id: &'a Uuid,
+    periode_id: &Uuid,
 ) -> anyhow::Result<Vec<BekreftelseRow>> {
     tracing::debug!("Select bekreftelser by periode_id");
     let rows = sqlx::query_as::<_, BekreftelseRow>(
@@ -105,6 +105,34 @@ pub async fn select_by_periode_id<'a>(
         "#,
     )
     .bind(periode_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows)
+}
+
+#[tracing::instrument(skip_all)]
+pub async fn select_by_periode_ids(
+    tx: &mut Transaction<'_, Postgres>,
+    periode_ids: &Vec<Uuid>,
+) -> anyhow::Result<Vec<BekreftelseRow>> {
+    tracing::debug!("Select bekreftelser by periode_id");
+    let rows = sqlx::query_as::<_, BekreftelseRow>(
+        r#"
+        SELECT
+            id,
+            periode_id,
+            gjelder_fra AT TIME ZONE 'UTC' AS gjelder_fra,
+            gjelder_til AT TIME ZONE 'UTC' AS gjelder_til,
+            har_jobbet,
+            vil_fortsette,
+            bekreftelsesloesning,
+            tidspunkt   AT TIME ZONE 'UTC' AS tidspunkt
+        FROM bekreftelser
+        WHERE periode_id = ANY($1)
+        ORDER BY gjelder_fra
+        "#,
+    )
+    .bind(periode_ids)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows)

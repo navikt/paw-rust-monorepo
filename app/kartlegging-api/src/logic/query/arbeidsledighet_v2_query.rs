@@ -1,8 +1,11 @@
 use crate::model::dao::arbeidssoeker::ArbeidssoekerRow;
+use crate::model::dao::bekreftelse::BekreftelseRow;
 use crate::model::dao::kontortilknytning::KontortilknytningRow;
 use crate::model::dao::ledighetsperiode_kompakt::LedighetsperiodeKompaktRow;
 use crate::model::dao::tiltak::TiltakRow;
-use crate::model::dao::{arbeidssoeker, kontortilknytning, ledighetsperiode_kompakt, tiltak};
+use crate::model::dao::{
+    arbeidssoeker, bekreftelse, kontortilknytning, ledighetsperiode_kompakt, tiltak,
+};
 use crate::model::dto::arbeidssoeker_v2::ArbeidssoekerV2;
 use crate::model::dto::kontortilknytning::{KontorType, Kontortilknytning};
 use crate::model::dto::ledighetsperiode::LedighetsperiodeKompakt;
@@ -15,6 +18,7 @@ use crate::model::sort::SortOrder;
 use sqlx::{Postgres, Transaction};
 use std::cmp::Ordering;
 use time::{Date, OffsetDateTime};
+use uuid::Uuid;
 
 #[tracing::instrument(skip_all)]
 pub async fn finn_for_identitetsnummer_query_request(
@@ -117,6 +121,11 @@ async fn map_rows(
 
     let ledighetsperiode_rows =
         ledighetsperiode_kompakt::select_by_arbeidssoeker_ids(tx, &arbeidssoeker_ider).await?;
+    let periode_ids = ledighetsperiode_rows
+        .iter()
+        .map(|row| row.periode_id.clone())
+        .collect();
+    let bekreftelse_rows = bekreftelse::select_by_periode_ids(tx, &periode_ids).await?;
     let kontortilknytning_rows = kontortilknytning::select_by_aktor_ids(tx, &aktor_ider).await?;
     let tiltak_rows = tiltak::select_by_arbeidssoeker_ids_and_statuses(
         tx,
@@ -130,6 +139,7 @@ async fn map_rows(
         arbeidssoekere.push(map_row(
             row,
             &ledighetsperiode_rows,
+            &bekreftelse_rows,
             &kontortilknytning_rows,
             &tiltak_rows,
         ))
@@ -140,15 +150,20 @@ async fn map_rows(
 fn map_row(
     arbeidssoeker_row: &ArbeidssoekerRow,
     ledighetsperiode_rows: &Vec<LedighetsperiodeKompaktRow>,
+    bekreftelse_rows: &Vec<BekreftelseRow>,
     kontortilknytning_rows: &Vec<KontortilknytningRow>,
     tiltak_rows: &Vec<TiltakRow>,
 ) -> ArbeidssoekerV2 {
     let ledighetsperiode = find_ledighetsperiode(arbeidssoeker_row, ledighetsperiode_rows);
     let ikke_jobbet_siden = ledighetsperiode
         .as_ref()
-        .and_then(|l| l.ledig_siden.clone());
+        .and_then(|l| l.ledig_siden.clone())
+        .map(|i| i.date());
     let siste_relevante_tiltak = find_siste_relevante_tiltak(arbeidssoeker_row, tiltak_rows);
-    let siste_periode_startet = ledighetsperiode.as_ref().map(|l| l.periode_startet.clone());
+    let aktiv_periode_startet = ledighetsperiode.as_ref().map(|l| l.periode_startet.clone());
+    let siste_bekreftelse_levert = ledighetsperiode
+        .as_ref()
+        .and_then(|l| finn_siste_bekreftelse_tidspunkt(&l.periode_id, bekreftelse_rows));
     let helt_ledig_siden = kalkuler_helt_ledig_siden(&ikke_jobbet_siden, &siste_relevante_tiltak);
     let egenvurdert_til = ledighetsperiode
         .as_ref()
@@ -164,8 +179,9 @@ fn map_row(
         fornavn: arbeidssoeker_row.fornavn.clone(),
         mellomnavn: arbeidssoeker_row.mellomnavn.clone(),
         etternavn: arbeidssoeker_row.etternavn.clone(),
-        foerste_periode_startet: None, // TODO Fyll inn med ekte data
-        siste_periode_startet,
+        periode_startet: None, // TODO Fyll inn med ekte data
+        aktiv_periode_startet,
+        siste_bekreftelse_levert,
         ikke_jobbet_siden,
         helt_ledig_siden,
         egenvurdert_til,
@@ -186,8 +202,20 @@ fn find_ledighetsperiode(
     if filtered.is_empty() {
         None
     } else {
+        // TODO Håndtere flere ledighetsperioder
         Some(filtered[0].into())
     }
+}
+
+fn finn_siste_bekreftelse_tidspunkt(
+    periode_id: &Uuid,
+    bekreftelse_rows: &Vec<BekreftelseRow>,
+) -> Option<OffsetDateTime> {
+    bekreftelse_rows
+        .iter()
+        .filter(|&b| &b.periode_id == periode_id)
+        .map(|b| b.tidspunkt.clone())
+        .max()
 }
 
 fn find_kontortilknytninger(
@@ -220,33 +248,33 @@ fn find_siste_relevante_tiltak(
 }
 
 fn kalkuler_helt_ledig_siden(
-    arbeidssoeker_siden: &Option<OffsetDateTime>,
+    ikke_jobbet_siden: &Option<Date>,
     tiltak: &Option<Tiltak>,
 ) -> Option<Date> {
-    match (arbeidssoeker_siden, tiltak) {
+    match (ikke_jobbet_siden, tiltak) {
         (None, None) => {
             // Ingen satt
             None
-        },
-        (Some(a), None) => {
+        }
+        (Some(i), None) => {
             // Kun arbeidssøker
-            Some(a.date())
-        },
+            Some(i.clone())
+        }
         (None, Some(t)) => match t.start_dato {
             // Kun tiltak
             Some(_) => match t.slutt_dato {
                 Some(slutt) => Some(slutt),
-                None => Some(OffsetDateTime::now_utc().date()),
+                None => Some(OffsetDateTime::now_utc().date()), // TODO Skal sette til None om ingen info om ledighet?
             },
             None => None,
         },
-        (Some(a), Some(t)) => match t.start_dato {
+        (Some(i), Some(t)) => match t.start_dato {
             // Er arbeidssøker med tiltak
             Some(_) => match t.slutt_dato {
                 Some(slutt) => Some(slutt),
                 None => Some(OffsetDateTime::now_utc().date()),
             },
-            None => Some(a.date()), // Tiltak har ingen start-dato
+            None => Some(i.clone()), // Tiltak har ingen start-dato
         },
     }
 }
@@ -300,11 +328,12 @@ mod tests {
 
     fn ledighetsperiode_row(
         arbeidssoeker_id: i64,
+        periode_id: Uuid,
         arbeidssoeker_fra: OffsetDateTime,
     ) -> LedighetsperiodeKompaktRow {
         LedighetsperiodeKompaktRow {
             arbeidssoeker_id,
-            periode_id: Uuid::new_v4(),
+            periode_id,
             arbeidssoeker_fra,
             arbeidsledig_fra: Some(arbeidssoeker_fra),
             arbeidssoeker_til: None,
@@ -413,8 +442,8 @@ mod tests {
         let arbeidssoeker = arbeidssoeker_row(1);
         let egen_start = datetime!(2025-06-01 12:00 UTC);
         let rows = vec![
-            ledighetsperiode_row(2, datetime!(2026-01-01 12:00 UTC)),
-            ledighetsperiode_row(1, egen_start),
+            ledighetsperiode_row(2, Uuid::new_v4(),  datetime!(2026-01-01 12:00 UTC)),
+            ledighetsperiode_row(1, Uuid::new_v4(), egen_start),
         ];
 
         let ledighetsperiode = find_ledighetsperiode(&arbeidssoeker, &rows).unwrap();
@@ -425,20 +454,21 @@ mod tests {
     #[test]
     fn ledighetsperiode_er_none_uten_egen_periode() {
         let arbeidssoeker = arbeidssoeker_row(1);
-        let rows = vec![ledighetsperiode_row(2, datetime!(2026-01-01 12:00 UTC))];
-
-        assert!(find_ledighetsperiode(&arbeidssoeker, &rows).is_none());
+        let row = ledighetsperiode_row(2, Uuid::new_v4(), datetime!(2026-01-01 12:00 UTC));
+        assert!(find_ledighetsperiode(&arbeidssoeker, &vec![row]).is_none());
     }
 
     #[test]
     fn map_row_gir_hver_arbeidssoeker_kun_egne_data() {
         let as1 = arbeidssoeker_row(1);
         let as2 = arbeidssoeker_row(2);
+        let pid1 = Uuid::new_v4();
+        let pid2 = Uuid::new_v4();
         let start1 = datetime!(2025-01-01 08:00 UTC);
         let start2 = datetime!(2025-02-01 08:00 UTC);
         let ledighetsperioder = vec![
-            ledighetsperiode_row(1, start1),
-            ledighetsperiode_row(2, start2),
+            ledighetsperiode_row(1, pid1, start1),
+            ledighetsperiode_row(2, pid2, start2),
         ];
         let kontortilknytninger = vec![
             kontortilknytning_row("1001010190001", "0301"),
@@ -451,20 +481,20 @@ mod tests {
             tiltak_row(2, "as2-gammel", Some(date!(2023 - 01 - 01))),
         ];
 
-        let v1 = map_row(&as1, &ledighetsperioder, &kontortilknytninger, &tiltak);
-        let v2 = map_row(&as2, &ledighetsperioder, &kontortilknytninger, &tiltak);
+        let v1 = map_row(&as1, &ledighetsperioder, &vec![], &kontortilknytninger, &tiltak);
+        let v2 = map_row(&as2, &ledighetsperioder, &vec![], &kontortilknytninger, &tiltak);
 
         assert_eq!(v1.id, 1);
         assert_eq!(v1.aktor_id, "1001010190001");
-        assert_eq!(v1.siste_periode_startet, Some(start1));
-        assert_eq!(v1.ikke_jobbet_siden, Some(start1));
+        assert_eq!(v1.aktiv_periode_startet, Some(start1));
+        assert_eq!(v1.ikke_jobbet_siden, Some(start1.date()));
         assert_eq!(v1.kontortilknytninger.len(), 1);
         assert_eq!(v1.kontortilknytninger[0].kontor_id, "0301");
         assert_eq!(v1.siste_relevante_tiltak.unwrap().tittel, "as1-nyest");
 
         assert_eq!(v2.id, 2);
         assert_eq!(v2.aktor_id, "1001010190002");
-        assert_eq!(v2.siste_periode_startet, Some(start2));
+        assert_eq!(v2.aktiv_periode_startet, Some(start2));
         assert_eq!(v2.kontortilknytninger.len(), 1);
         assert_eq!(v2.kontortilknytninger[0].kontor_id, "0402");
         assert_eq!(v2.siste_relevante_tiltak.unwrap().tittel, "as2-nyest");

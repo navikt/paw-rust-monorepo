@@ -1,9 +1,11 @@
 pub mod arbeidssoeker;
 pub mod arbeidssoeker_v2;
 pub mod bekreftelse;
+pub mod bekreftelse_v2;
 pub mod egenvurdering;
 pub mod kontortilknytning;
 pub mod ledighetsperiode;
+pub mod ledighet_v2;
 pub mod navn;
 pub mod opplysninger;
 pub mod periode;

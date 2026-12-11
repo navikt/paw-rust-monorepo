@@ -152,12 +152,14 @@ async fn send_bekreftelser() -> anyhow::Result<()> {
     let topic = get_topic(&RuntimeEnv::Local, &Topic::Bekreftelse);
     let data = TestData::gen_test_data();
     for d in data {
+        let bekreftelse_gjelder_fra = d.periode_startet;
+        let bekreftelse_gjelder_til = bekreftelse_gjelder_fra.map(|b| b + time::Duration::days(14));
         let message = create_dummy_bekreftelse(
             d.identitetsnummer,
             d.periode_id,
             d.bekreftelse_id,
-            d.bekreftelse_gjelder_fra,
-            d.bekreftelse_gjelder_til,
+            bekreftelse_gjelder_fra,
+            bekreftelse_gjelder_til,
             false,
             true,
         );
@@ -323,8 +325,6 @@ struct TestData {
     profilering_id: Uuid,
     egenvurdering_id: Uuid,
     bekreftelse_id: Uuid,
-    bekreftelse_gjelder_fra: Option<OffsetDateTime>,
-    bekreftelse_gjelder_til: Option<OffsetDateTime>,
     oppfolgingsperiode_id: Uuid,
     tiltak_id: Uuid,
 }
@@ -340,13 +340,11 @@ impl TestData {
             etternavn: "Nordmann",
             periode_id: Uuid::from_str("07206f7d-0323-483f-961b-bd571ff384df").unwrap(),
             periode_startet: Some(parse_rfc3339("2026-02-01T12:00:00Z").unwrap()),
-            periode_avsluttet: Some(parse_rfc3339("2026-01-31T12:00:00Z").unwrap()),
+            periode_avsluttet: Some(parse_rfc3339("2026-05-31T12:00:00Z").unwrap()),
             opplysninger_id: Uuid::from_str("e1c3d0e2-4b7b-4f1a-ae3b-2f5c6d7e8f9a").unwrap(),
             profilering_id: Uuid::from_str("da5f8f47-0a48-4553-98b6-aa4afa9cb059").unwrap(),
             egenvurdering_id: Uuid::from_str("c3d0e2e1-4b7b-4f1a-ae3b-2f5c6d7e8f9a").unwrap(),
             bekreftelse_id: Uuid::from_str("8b9311e6-ab49-41fa-adb9-e5a743370cdc").unwrap(),
-            bekreftelse_gjelder_fra: Some(parse_rfc3339("2025-12-16T12:00:00Z").unwrap()),
-            bekreftelse_gjelder_til: Some(parse_rfc3339("2025-12-31T12:00:00Z").unwrap()),
             oppfolgingsperiode_id: Uuid::from_str("6c34d105-b9cd-471f-b2b4-2812466f1c66").unwrap(),
             tiltak_id: Uuid::from_str("feaf2d19-537a-4dd3-9e1e-9617b6f69ad6").unwrap(),
         }]

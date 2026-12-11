@@ -186,7 +186,7 @@ async fn identitetsnummer_gir_kun_egne_data_og_nyeste_tiltak() {
     let as1 = &arbeidssoekere[0];
     assert_eq!(as1.id, 1);
     assert_eq!(as1.aktor_id, aktor_id(1));
-    assert_eq!(as1.siste_periode_startet, Some(start));
+    assert_eq!(as1.aktiv_periode_startet, Some(start));
     assert_eq!(as1.kontortilknytninger.len(), 1);
     assert_eq!(as1.kontortilknytninger[0].kontor_id, KONTOR_OSLO);
     assert_eq!(siste_tiltak_tittel(as1), Some("as1-nyest"));
