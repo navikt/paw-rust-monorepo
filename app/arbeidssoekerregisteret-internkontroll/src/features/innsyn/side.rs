@@ -34,11 +34,11 @@ pub fn fane(nav_ident: Option<&str>) -> Markup {
                 maxlength=(MAKS_TEGN) aria-describedby="aarsak-hjelp" required;
             p {
                 @if let Some(nav_ident) = nav_ident {
-                    strong { "Forespørselen logges på " (nav_ident) "." }
+                    strong { "Forespørselen logges i auditloggen på " (nav_ident) "." }
                     " Før vi henter data, registrerer vi hvem du ber om opplysninger om og årsaken du oppgir. "
                     "Hvis vi ikke kan logge forespørselen, stopper uttrekket."
                 } @else {
-                    strong { "Forespørselen logges i innloggede miljøer." }
+                    strong { "Forespørselen logges i auditloggen i innloggede miljøer." }
                 }
             }
             button type="submit" { "Last ned uttrekk" }
@@ -83,15 +83,15 @@ mod tests {
     fn fane_viser_innsynsmelding_med_nav_ident() {
         let html = fane(Some("Z999999")).into_string();
 
-        assert!(html.contains("Forespørselen logges på Z999999."));
+        assert!(html.contains("Forespørselen logges i auditloggen på Z999999."));
     }
 
     #[test]
     fn fane_viser_innsynsmelding_uten_nav_ident() {
         let html = fane(None).into_string();
 
-        assert!(html.contains("Forespørselen logges i innloggede miljøer."));
-        assert!(!html.contains("logges på"));
+        assert!(html.contains("Forespørselen logges i auditloggen i innloggede miljøer."));
+        assert!(!html.contains("auditloggen på"));
     }
 
     #[test]
