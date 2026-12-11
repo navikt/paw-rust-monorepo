@@ -9,14 +9,11 @@ const STI_FANE: &str = "/stats/?fane=innsyn";
 
 /// Innholdet i fanen. Skjemaet bruker POST, så identitetsnummeret ikke havner
 /// i URL-en, nettleserhistorikken eller tilgangslogger.
-pub fn fane() -> Markup {
+pub fn fane(nav_ident: Option<&str>) -> Markup {
     html! {
         h2 { "Innsyn" }
         p {
-            "Uttrekk av alt registeret har om en person, for eksempel når personen ber "
-            "om innsyn. Hvert uttrekk skrives til sporingsloggen med din NAV-ident, "
-            "personens identitetsnummer og årsaken du oppgir, før noe hentes. "
-            "Feiler sporingsloggen, stoppes uttrekket."
+            "Her kan du hente det registeret har om en person, for eksempel når personen ber om innsyn."
         }
         p {
             "Bruk personens gjeldende identitetsnummer. Uttrekket omfatter også "
@@ -35,6 +32,15 @@ pub fn fane() -> Markup {
             }
             input #aarsak name="aarsak" type="text" autocomplete="off"
                 maxlength=(MAKS_TEGN) aria-describedby="aarsak-hjelp" required;
+            p {
+                @if let Some(nav_ident) = nav_ident {
+                    strong { "Forespørselen logges på " (nav_ident) "." }
+                    " Før vi henter data, registrerer vi hvem du ber om opplysninger om og årsaken du oppgir. "
+                    "Hvis vi ikke kan logge forespørselen, stopper uttrekket."
+                } @else {
+                    strong { "Forespørselen logges i innloggede miljøer." }
+                }
+            }
             button type="submit" { "Last ned uttrekk" }
         }
         details {
@@ -66,5 +72,33 @@ pub fn feil(tekst: &str) -> Markup {
         h1 { "Uttrekket ble ikke laget" }
         p { (tekst) }
         p { a href=(STI_FANE) { "Tilbake til Innsyn" } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fane;
+
+    #[test]
+    fn fane_viser_innsynsmelding_med_nav_ident() {
+        let html = fane(Some("Z999999")).into_string();
+
+        assert!(html.contains("Forespørselen logges på Z999999."));
+    }
+
+    #[test]
+    fn fane_viser_innsynsmelding_uten_nav_ident() {
+        let html = fane(None).into_string();
+
+        assert!(html.contains("Forespørselen logges i innloggede miljøer."));
+        assert!(!html.contains("logges på"));
+    }
+
+    #[test]
+    fn fane_html_escaper_nav_ident() {
+        let html = fane(Some("<script>alert(1)</script>&")).into_string();
+
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;&amp;."));
+        assert!(!html.contains("<script>alert(1)</script>&"));
     }
 }
