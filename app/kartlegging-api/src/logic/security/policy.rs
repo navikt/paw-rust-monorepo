@@ -163,6 +163,7 @@ mod tests {
                 ident: NavIdent::new(NAV_IDENT.to_owned()),
                 name: None,
                 roles: vec![],
+                groups: vec![],
             }));
         request.extensions_mut().insert(Arc::new(query));
         request

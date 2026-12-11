@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::IgnoredAny};
 
 const ENTRA_ID_M2M_ROLE: &str = "access_as_application";
 
@@ -14,6 +14,22 @@ pub struct EntraIdClaims {
     #[serde(rename = "NAVident")]
     pub nav_ident: Option<String>,
     pub roles: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "grupper_fra_claim")]
+    pub groups: Vec<String>,
+}
+
+fn grupper_fra_claim<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Grupper {
+        Liste(Vec<String>),
+        AnnenForm(IgnoredAny),
+    }
+
+    Ok(match Grupper::deserialize(deserializer)? {
+        Grupper::Liste(grupper) => grupper,
+        Grupper::AnnenForm(_) => Vec::new(),
+    })
 }
 
 impl EntraIdClaims {

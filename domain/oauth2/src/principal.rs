@@ -16,6 +16,7 @@ pub struct NavAnsatt {
     pub ident: NavIdent,
     pub name: Option<String>,
     pub roles: Vec<String>,
+    pub groups: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -71,6 +72,7 @@ impl AsPrincipal for EntraIdClaims {
                 ident: NavIdent::new(nav_ident.clone()),
                 name: self.name.clone(),
                 roles: self.roles.clone().unwrap_or_default(),
+                groups: self.groups.clone(),
             }))
         } else if self.is_m2m_token() && !self.is_obo_token() {
             let roles = self
@@ -190,6 +192,8 @@ mod tests {
         #[serde(skip_serializing_if = "Option::is_none")]
         roles: Option<&'a [&'a str]>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        groups: Option<&'a [&'a str]>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         sub: Option<&'a str>,
     }
 
@@ -205,6 +209,7 @@ mod tests {
                 nav_ident: None,
                 name: None,
                 roles: None,
+                groups: None,
                 sub: None,
             }
         }
@@ -284,6 +289,7 @@ mod tests {
             nav_ident: Some("Z123456"),
             name: Some("Test Employee"),
             roles: Some(&["read", "write"]),
+            groups: Some(&["8b853860-1dea-4259-9b82-b36489101b02"]),
             ..Default::default()
         });
 
@@ -294,6 +300,7 @@ mod tests {
         assert_eq!(ansatt.ident.as_ref(), "Z123456");
         assert_eq!(ansatt.name.as_deref(), Some("Test Employee"));
         assert_eq!(ansatt.roles, ["read", "write"]);
+        assert_eq!(ansatt.groups, ["8b853860-1dea-4259-9b82-b36489101b02"]);
     }
 
     #[test]
@@ -314,7 +321,58 @@ mod tests {
             assert_eq!(ansatt.ident.as_ref(), "Z123456");
             assert!(ansatt.name.is_none());
             assert!(ansatt.roles.is_empty());
+            assert!(ansatt.groups.is_empty());
         }
+    }
+
+    #[test]
+    fn azure_uten_brukbar_gruppeliste_gir_ingen_grupper() {
+        #[derive(Serialize)]
+        struct ClaimsMedAnnenGruppeform<'a, T: Serialize> {
+            #[serde(flatten)]
+            bruker: TestClaims<'a>,
+            #[serde(flatten)]
+            claim: T,
+        }
+
+        #[derive(Serialize)]
+        struct AnnenGruppeform {
+            groups: &'static str,
+        }
+
+        #[derive(Serialize)]
+        struct Overage {
+            hasgroups: bool,
+        }
+
+        fn grupper<T: Serialize>(claim: T) -> Vec<String> {
+            let token = encode(
+                &Header::new(Algorithm::HS256),
+                &ClaimsMedAnnenGruppeform {
+                    bruker: TestClaims {
+                        oid: Some("employee-oid"),
+                        nav_ident: Some("Z123456"),
+                        ..Default::default()
+                    },
+                    claim,
+                },
+                &EncodingKey::from_secret(SECRET).unwrap(),
+            )
+            .unwrap();
+            let Principal::NavAnsatt(ansatt) = extract(build_azure_principal, &token).unwrap()
+            else {
+                panic!("expected NavAnsatt");
+            };
+            ansatt.groups
+        }
+
+        assert!(
+            grupper(AnnenGruppeform {
+                groups: "en-gruppe"
+            })
+            .is_empty()
+        );
+        assert!(grupper(Overage { hasgroups: true }).is_empty());
     }
 
     #[test]
