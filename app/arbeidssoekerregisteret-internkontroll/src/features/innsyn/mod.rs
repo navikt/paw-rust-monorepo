@@ -33,9 +33,7 @@
 
 pub mod aarsak;
 pub mod arbeidssoeker_ider;
-pub mod bekreftelser;
-pub mod egenvurderinger;
-pub mod hendelser;
+pub mod hent_record_metadata;
 pub mod http;
 pub mod identitetsnumre;
 pub mod innhold;

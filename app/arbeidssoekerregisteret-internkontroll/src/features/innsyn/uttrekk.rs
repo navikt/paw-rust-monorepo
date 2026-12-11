@@ -33,9 +33,7 @@ use time::OffsetDateTime;
 use types::{arbeidssoekerperiode_id::ArbeidssoekerperiodeId, identitetsnummer::Identitetsnummer};
 
 use super::{
-    bekreftelser::finn_bekreftelser,
-    egenvurderinger::finn_egenvurderinger,
-    hendelser::finn_hendelser,
+    hent_record_metadata::{finn_metadata_for_arbeidssoeker_id, finn_metadata_for_periode_id},
     innhold::{InnholdFeil, hent_innhold},
     json::{
         JsonFeil, avro_melding, json_melding, konverter_bekreftelse_tidspunkter,
@@ -234,7 +232,9 @@ pub async fn hendelser(
 ) -> Result<(Value, usize), UttrekkFeil> {
     let mut hendelser = Vec::new();
     for &arbeidssoeker_id in arbeidssoeker_ider {
-        hendelser.extend(finn_hendelser(&mut *conn, hendelselogg, arbeidssoeker_id).await?);
+        hendelser.extend(
+            finn_metadata_for_arbeidssoeker_id(&mut *conn, hendelselogg, arbeidssoeker_id).await?,
+        );
     }
     sorter(&mut hendelser);
 
@@ -258,7 +258,8 @@ pub async fn bekreftelser(
 ) -> Result<(Value, usize), UttrekkFeil> {
     let mut bekreftelser = Vec::new();
     for periode_id in periode_ider {
-        bekreftelser.extend(finn_bekreftelser(&mut *conn, bekreftelse, periode_id).await?);
+        bekreftelser
+            .extend(finn_metadata_for_periode_id(&mut *conn, bekreftelse, periode_id).await?);
     }
     sorter(&mut bekreftelser);
 
@@ -286,8 +287,9 @@ pub async fn profileringer(
         for melding in finn_profileringer(&mut *conn, topics.profilering, periode_id).await? {
             profileringer.push((melding, periode_id.clone()));
         }
-        egenvurderinger
-            .extend(finn_egenvurderinger(&mut *conn, topics.egenvurdering, periode_id).await?);
+        egenvurderinger.extend(
+            finn_metadata_for_periode_id(&mut *conn, topics.egenvurdering, periode_id).await?,
+        );
     }
     profileringer.sort_by_key(|(m, _)| (m.kafka_tidspunkt, m.partisjon, m.offset));
     sorter(&mut egenvurderinger);
