@@ -32,7 +32,7 @@ use super::{
     uttrekk::{self, Uttrekk, UttrekkFeil},
     zip,
 };
-use crate::features::visualisering::html::{Tema, enkel_side};
+use crate::features::visualisering::html::{self, Tema, enkel_side};
 
 #[derive(Clone)]
 pub struct InnsynState {
@@ -88,9 +88,6 @@ async fn last_ned(
     skjema: Result<Form<Skjema>, FormRejection>,
 ) -> Response {
     let tema = Tema::fra_cookie_header(headers.get(header::COOKIE).and_then(|v| v.to_str().ok()));
-    let feilside = |status: StatusCode, tekst: &str| {
-        (status, enkel_side("Innsyn", tema, side::feil(tekst))).into_response()
-    };
 
     // 0. Bare skjema fra vår egen side. Nettlesere sender `Sec-Fetch-Site`;
     // mangler den, slippes forespørselen gjennom.
@@ -118,6 +115,14 @@ async fn last_ned(
         (Uttrekkstilgang::Lokal, _) => {}
         _ => return StatusCode::FORBIDDEN.into_response(),
     }
+    let infoboks = html::infoboks_for_principal(principal, Some(state.uttrekkstilgang));
+    let feilside = |status: StatusCode, tekst: &str| {
+        (
+            status,
+            enkel_side("Innsyn", tema, side::feil(tekst), infoboks.as_ref()),
+        )
+            .into_response()
+    };
     let nav_ident = aktor.as_ref().to_string();
 
     // 2. Gyldig identitetsnummer og årsak. Mellomrom fra innliming fjernes

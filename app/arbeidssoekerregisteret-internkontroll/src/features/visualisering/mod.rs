@@ -123,7 +123,18 @@ async fn side(
     )
     .await?;
     let tema = Tema::fra_cookie_header(headers.get(header::COOKIE).and_then(|v| v.to_str().ok()));
-    Ok(html::side(&valg, tema, &toppfelt_data, toppfelt, innhold))
+    let infoboks = html::infoboks_for_principal(
+        principal.as_ref().map(|Extension(principal)| principal),
+        state.innsyn.as_ref().map(|innsyn| innsyn.uttrekkstilgang),
+    );
+    Ok(html::side(
+        &valg,
+        tema,
+        &toppfelt_data,
+        toppfelt,
+        innhold,
+        infoboks.as_ref(),
+    ))
 }
 
 /// Lagrer temavalget i en cookie og sender tilbake til siden. Målet er fast,
@@ -184,6 +195,10 @@ async fn funn_detaljer(
         );
     }
     let tema = Tema::fra_cookie_header(headers.get(header::COOKIE).and_then(|v| v.to_str().ok()));
+    let infoboks = html::infoboks_for_principal(
+        principal.as_ref().map(|Extension(principal)| principal),
+        state.innsyn.as_ref().map(|innsyn| innsyn.uttrekkstilgang),
+    );
     Ok(html::enkel_side(
         "Funndetaljer",
         tema,
@@ -195,6 +210,7 @@ async fn funn_detaljer(
             kontekst,
             state.kafka_viewer.as_ref(),
         ),
+        infoboks.as_ref(),
     ))
 }
 

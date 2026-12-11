@@ -8,17 +8,20 @@ use arbeidssoekerregisteret_internkontroll::features::regler::{
 };
 use arbeidssoekerregisteret_internkontroll::features::visualisering::{VisState, routes};
 use axum::{
-    Router,
+    Extension, Router,
     body::{Body, to_bytes},
-    http::{Request, StatusCode},
+    http::{Request, StatusCode, header},
 };
 use common::{TestApp, melding::Melding, topic_navn};
+use oauth2::principal::{NavAnsatt, Principal};
 use paw_kafka::hwm::rebalance::topic_partition_update::TopicPartition;
 use paw_kafka::hwm::stream::assigned_partitions::AssignedPartitions;
 use paw_kafka::topics::Topic;
 use paw_rust_base::env::RuntimeEnv;
 use paw_test::hendelse_builder::StartetBuilder;
 use tower::ServiceExt;
+use types::nav_ident::NavIdent;
+use uuid::Uuid;
 
 async fn hent(app: &Router, sti: &str) -> (StatusCode, String) {
     let req = Request::get(sti);
@@ -162,6 +165,54 @@ async fn hele_siden_virker_uten_javascript() {
     // Eneste skript er vårt eget, og ingen inline-skript.
     assert_eq!(html.matches("<script").count(), 1);
     assert!(html.contains(r#"<script src="/stats/static/oppdater.js" defer></script>"#));
+}
+
+#[tokio::test]
+async fn infoboks_vises_bare_pa_fullside_med_principal() {
+    let (_app, router) = app_med_data().await;
+    let ident = "Z654321";
+    let fremmed_gruppe = Uuid::from_u128(42).to_string();
+    let router_med_principal = router
+        .clone()
+        .layer(Extension(Principal::NavAnsatt(NavAnsatt {
+            oid: "synthetic-oid".to_string(),
+            ident: NavIdent::new(ident.to_string()),
+            name: None,
+            roles: vec![],
+            groups: vec![fremmed_gruppe.clone()],
+        })));
+
+    let response = router_med_principal
+        .clone()
+        .oneshot(Request::get("/stats/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let html = String::from_utf8(body.to_vec()).unwrap();
+    assert!(
+        html.contains(r#"aria-label="Innloggingsinformasjon""#),
+        "{html}"
+    );
+    assert!(html.contains(ident), "{html}");
+    assert!(html.contains("Ikke konfigurert"), "{html}");
+    assert!(!html.contains(&fremmed_gruppe), "{html}");
+
+    let (status, html) = hent(&router_med_principal, "/stats/fragment/fane?fane=oversikt").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        !html.contains(r#"aria-label="Innloggingsinformasjon""#),
+        "{html}"
+    );
+    assert!(!html.contains(ident), "{html}");
+
+    let (status, html) = hent(&router, "/stats/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        !html.contains(r#"aria-label="Innloggingsinformasjon""#),
+        "{html}"
+    );
 }
 
 mod funndetaljer {
