@@ -565,6 +565,7 @@ fn innsyn_router_med_pool(
         ident: NavIdent::new("Z123456".to_string()),
         name: None,
         roles: vec![],
+        groups: vec![],
     })))
 }
 
