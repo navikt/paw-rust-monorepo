@@ -114,6 +114,12 @@ async fn side(
         &valg,
         toppfelt_data.stream_ms,
         state.kafka_viewer.as_ref(),
+        principal
+            .as_ref()
+            .and_then(|Extension(principal)| match principal {
+                Principal::NavAnsatt(ansatt) => Some(ansatt.ident.as_ref()),
+                _ => None,
+            }),
     )
     .await?;
     let tema = Tema::fra_cookie_header(headers.get(header::COOKIE).and_then(|v| v.to_str().ok()));
@@ -232,6 +238,7 @@ const KONTEKST_VINDU_TRACE: i64 = 25;
 
 async fn fane_fragment(
     State(state): State<VisState>,
+    principal: Option<Extension<Principal>>,
     Query(valg): Query<Valg>,
 ) -> Result<Markup, StatusCode> {
     valider(&valg)?;
@@ -252,6 +259,12 @@ async fn fane_fragment(
         &valg,
         stream_ms,
         state.kafka_viewer.as_ref(),
+        principal
+            .as_ref()
+            .and_then(|Extension(principal)| match principal {
+                Principal::NavAnsatt(ansatt) => Some(ansatt.ident.as_ref()),
+                _ => None,
+            }),
     )
     .await
 }
@@ -272,6 +285,7 @@ async fn fane_innhold(
     valg: &Valg,
     stream_ms: Option<i64>,
     kafka_viewer: Option<&KafkaViewerLenker>,
+    nav_ident: Option<&str>,
 ) -> Result<Markup, StatusCode> {
     let html = match valg.fane {
         Fane::Oversikt => {
@@ -302,7 +316,7 @@ async fn fane_innhold(
                 .map_err(intern_feil)?;
             faner::signatur(&antall, &feil, kafka_viewer)
         }
-        Fane::Innsyn => innsyn::side::fane(),
+        Fane::Innsyn => innsyn::side::fane(nav_ident),
         Fane::Trace => {
             let rader = sporringer::hent_mangler_trace_id(&mut *tx)
                 .await
