@@ -44,7 +44,6 @@ use super::{
     perioder::finn_periode_ider,
     person::{Person, PersonFeil, finn_person},
     profilering_kontroll::{ProfileringKontrollFeil, kontroller_profilering},
-    profileringer::finn_profileringer,
     sammenslaainger::SammenslaaingFeil,
     topics::{TopicFeil, Topicnavn, Topics, finn_topics},
     typer::Topic,
@@ -284,7 +283,9 @@ pub async fn profileringer(
     let mut profileringer: Vec<(Melding, ArbeidssoekerperiodeId)> = Vec::new();
     let mut egenvurderinger = Vec::new();
     for periode_id in periode_ider {
-        for melding in finn_profileringer(&mut *conn, topics.profilering, periode_id).await? {
+        for melding in
+            finn_metadata_for_periode_id(&mut *conn, topics.profilering, periode_id).await?
+        {
             profileringer.push((melding, periode_id.clone()));
         }
         egenvurderinger.extend(

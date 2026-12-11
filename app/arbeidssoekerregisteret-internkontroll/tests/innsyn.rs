@@ -24,7 +24,6 @@ use arbeidssoekerregisteret_internkontroll::features::{
         perioder::finn_periode_ider,
         person::finn_person,
         profilering_kontroll::{ProfileringKontrollFeil, kontroller_profilering},
-        profileringer::finn_profileringer,
         sporingslogg::Sporingslogg,
         topics::{TopicFeil, Topicnavn, finn_topics},
         typer::{Offset, Partisjon},
@@ -489,7 +488,7 @@ async fn profileringer_og_egenvurderinger_begrenser_seg_til_personens_perioder()
     let mut egenvurderinger = Vec::new();
     for periode_id in periode_ider {
         profileringer.extend(
-            finn_profileringer(&mut tx, topics.profilering, &periode_id)
+            finn_metadata_for_periode_id(&mut tx, topics.profilering, &periode_id)
                 .await
                 .unwrap(),
         );
