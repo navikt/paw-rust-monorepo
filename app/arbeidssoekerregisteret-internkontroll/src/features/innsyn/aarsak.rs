@@ -31,20 +31,13 @@ pub enum AarsakFeil {
 impl Aarsak {
     /// Fjerner mellomrom i starten og slutten.
     pub fn new(verdi: &str) -> Result<Self, AarsakFeil> {
-        let verdi = verdi.trim();
-        if verdi.is_empty() {
-            return Err(AarsakFeil::Tom);
+        match verdi.trim() {
+            "" => Err(AarsakFeil::Tom),
+            v if v.chars().count() > MAKS_TEGN => Err(AarsakFeil::ForLang),
+            v if v.chars().any(char::is_control) => Err(AarsakFeil::Kontrolltegn),
+            v if har_elleve_sifre_paa_rad(v) => Err(AarsakFeil::Identitetsnummer),
+            v => Ok(Self(v.to_string())),
         }
-        if verdi.chars().count() > MAKS_TEGN {
-            return Err(AarsakFeil::ForLang);
-        }
-        if verdi.chars().any(char::is_control) {
-            return Err(AarsakFeil::Kontrolltegn);
-        }
-        if har_elleve_sifre_paa_rad(verdi) {
-            return Err(AarsakFeil::Identitetsnummer);
-        }
-        Ok(Self(verdi.to_string()))
     }
 
     /// Meldingen som skrives til sporingsloggen.
