@@ -2,6 +2,7 @@ use mulighetsrommet::tiltakshistorikk::TiltakshistorikkV1Response;
 use mulighetsrommet::vo::Deltakelse;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::fmt::Display;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +25,12 @@ impl fmt::Debug for Arbeidsmarkedstiltak {
         f.debug_struct("Arbeidsmarkedstiltak")
             .field("antall_deltakelser", &self.historikk.len())
             .finish()
+    }
+}
+
+impl Display for Arbeidsmarkedstiltak {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Arbeidsmarkedstiltak")
     }
 }
 
