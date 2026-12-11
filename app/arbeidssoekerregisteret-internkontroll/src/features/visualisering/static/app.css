@@ -91,11 +91,28 @@ meter.fremdrift.etterslep::-moz-meter-bar { background: var(--fremdrift-ettersle
 td.mono { font-family: ui-monospace, monospace; font-size: 0.9em; }
 td.bryt { white-space: normal; min-width: 20rem; }
 
-.tema { float: right; margin: 0; padding: 0; border: 0; font-size: 0.875rem; }
+.sidehode { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; min-width: 0; margin-bottom: 1rem; }
+.sidehode h1 { flex: 1 1 12rem; min-width: 0; margin: 0; }
+.sidetopp { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 0.75rem; min-width: 0; margin-left: auto; }
+.enkel-sidetopp { display: flex; justify-content: flex-end; min-width: 0; margin-bottom: 1rem; }
+.tema { margin: 0; padding: 0; border: 0; font-size: 0.875rem; }
 .tema legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tema label { margin-left: 0.5rem; cursor: pointer; }
 .tema button { margin-left: 0.5rem; font: inherit; }
 .js .tema button { display: none; }
+.infoboks { box-sizing: border-box; flex: 0 1 auto; min-width: 0; max-width: 100%; margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--kantlinje); border-radius: 6px; background: var(--flate); color: var(--tekst); font-size: 0.8125rem; }
+.infoboks dl { display: grid; gap: 0.35rem; min-width: 0; margin: 0; }
+.infoboks dl > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.75rem; min-width: 0; }
+.infoboks dt { color: var(--dempet); }
+.infoboks dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+    .sidehode { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+    .sidehode h1 { flex: none; }
+    .sidetopp { flex-direction: column; align-items: stretch; margin-left: 0; }
+    .infoboks, .enkel-sidetopp .infoboks { width: 100%; }
+    .enkel-sidetopp { justify-content: flex-start; }
+    .infoboks dl > div { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+}
 
 .regel-hjelp summary { cursor: pointer; }
 .regel-hjelp p { margin: 0.25rem 0 0; max-width: 40ch; font-size: 0.875rem; }

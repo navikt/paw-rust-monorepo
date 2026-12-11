@@ -3,9 +3,11 @@
 use std::fmt::Write;
 
 use maud::{DOCTYPE, Markup, html};
+use oauth2::principal::Principal;
 use serde::Deserialize;
 use time::macros::format_description;
 
+use crate::features::innsyn::http::Uttrekkstilgang;
 use crate::features::regler::{alvorlighet::Alvorlighet, regel_katalog::RegelId};
 
 use super::kafka_viewer::KafkaViewerLenker;
@@ -264,6 +266,95 @@ fn temavelger(valgt: Tema) -> Markup {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Innsynsgruppe {
+    Uuid(String),
+    IkkeITokenet,
+    IkkeKonfigurert,
+}
+
+/// Ferdig filtrerte verdier til infoboksen. Principal og øvrige grupper lagres ikke.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Infoboks {
+    nav_ident: String,
+    innsynsgruppe: Innsynsgruppe,
+}
+
+pub fn infoboks_data(
+    nav_ident: Option<&str>,
+    groups: Option<&[String]>,
+    uttrekkstilgang: Option<Uttrekkstilgang>,
+) -> Option<Infoboks> {
+    let nav_ident = nav_ident?;
+    let innsynsgruppe = match uttrekkstilgang {
+        Some(Uttrekkstilgang::KrevGruppe(uuid)) => {
+            let forventet = uuid.to_string();
+            if groups.is_some_and(|groups| groups.iter().any(|gruppe| gruppe == &forventet)) {
+                Innsynsgruppe::Uuid(forventet)
+            } else {
+                Innsynsgruppe::IkkeITokenet
+            }
+        }
+        Some(Uttrekkstilgang::Dev | Uttrekkstilgang::Stengt) | None => {
+            Innsynsgruppe::IkkeKonfigurert
+        }
+        #[cfg(feature = "local")]
+        Some(Uttrekkstilgang::Lokal) => Innsynsgruppe::IkkeKonfigurert,
+    };
+    Some(Infoboks {
+        nav_ident: nav_ident.to_string(),
+        innsynsgruppe,
+    })
+}
+
+pub fn infoboks_for_principal(
+    principal: Option<&Principal>,
+    uttrekkstilgang: Option<Uttrekkstilgang>,
+) -> Option<Infoboks> {
+    match principal {
+        Some(Principal::NavAnsatt(ansatt)) => infoboks_data(
+            Some(ansatt.ident.as_ref()),
+            Some(&ansatt.groups),
+            uttrekkstilgang,
+        ),
+        _ => None,
+    }
+}
+
+fn infoboks_markup(infoboks: &Infoboks) -> Markup {
+    html! {
+        aside.infoboks aria-label="Innloggingsinformasjon" {
+            dl {
+                div {
+                    dt { "Innlogget som" }
+                    dd { (infoboks.nav_ident) }
+                }
+                div {
+                    dt { "Innsynsgruppe" }
+                    dd {
+                        @match &infoboks.innsynsgruppe {
+                            Innsynsgruppe::Uuid(uuid) => (uuid),
+                            Innsynsgruppe::IkkeITokenet => "Ikke i tokenet",
+                            Innsynsgruppe::IkkeKonfigurert => "Ikke konfigurert",
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn sidetopp(tema: Tema, infoboks: Option<&Infoboks>) -> Markup {
+    html! {
+        div.sidetopp {
+            (temavelger(tema))
+            @if let Some(infoboks) = infoboks {
+                (infoboks_markup(infoboks))
+            }
+        }
+    }
+}
+
 /// Hele siden. Virker uten JavaScript; `oppdater.js` henter bare nye tall.
 /// Fanelenkene viser tellerne fra sidelastingen og oppdateres ikke automatisk.
 pub fn side(
@@ -272,6 +363,7 @@ pub fn side(
     toppfelt_data: &Toppfelt,
     toppfelt: Markup,
     innhold: Markup,
+    infoboks: Option<&Infoboks>,
 ) -> Markup {
     html! {
         (DOCTYPE)
@@ -285,8 +377,10 @@ pub fn side(
             }
             body {
                 main {
-                    (temavelger(tema))
-                    h1 { "Internkontroll" }
+                    header.sidehode {
+                        h1 { "Internkontroll" }
+                        (sidetopp(tema, infoboks))
+                    }
                     p {
                         "Internkontroll for arbeidssøkerregisteret. Siden viser hvor langt innlesing "
                         "og regelkjøring har kommet, og hvilke avvik som er funnet. Tallene oppdateres automatisk."
@@ -328,7 +422,12 @@ pub fn side(
 }
 
 /// Side uten faner og automatisk oppdatering, for detaljsider.
-pub fn enkel_side(tittel: &str, tema: Tema, innhold: Markup) -> Markup {
+pub fn enkel_side(
+    tittel: &str,
+    tema: Tema,
+    innhold: Markup,
+    infoboks: Option<&Infoboks>,
+) -> Markup {
     html! {
         (DOCTYPE)
         html lang="nb" data-tema=(tema.as_str()) {
@@ -338,7 +437,14 @@ pub fn enkel_side(tittel: &str, tema: Tema, innhold: Markup) -> Markup {
                 title { (tittel) " – Internkontroll" }
                 link rel="stylesheet" href="/stats/static/app.css";
             }
-            body { main { (innhold) } }
+            body {
+                main {
+                    @if let Some(infoboks) = infoboks {
+                        div.enkel-sidetopp { (infoboks_markup(infoboks)) }
+                    }
+                    (innhold)
+                }
+            }
         }
     }
 }
@@ -346,6 +452,7 @@ pub fn enkel_side(tittel: &str, tema: Tema, innhold: Markup) -> Markup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
 
     #[test]
     fn trace_id_vises_som_i_traceparent() {
@@ -432,7 +539,7 @@ mod tests {
             advarsler: 7,
             signaturfeil: 3,
         };
-        let html = side(&valg, Tema::Mork, &toppfelt, html! {}, html! {}).into_string();
+        let html = side(&valg, Tema::Mork, &toppfelt, html! {}, html! {}, None).into_string();
         assert!(
             html.contains(r#"<a href="/stats/?fane=signatur" aria-current="page">Signatur<span"#)
         );
@@ -445,6 +552,92 @@ mod tests {
         assert!(html.contains(r#"<html lang="nb" data-tema="mork">"#));
         assert!(html.contains(r#"value="mork" checked>"#));
         assert_eq!(html.matches("checked").count(), 1);
+    }
+
+    #[test]
+    fn infoboks_viser_kun_konfigurert_gruppe_som_finnes_i_tokenet() {
+        let uuid = Uuid::parse_str("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").unwrap();
+        let fremmed_uuid = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let groups = vec![uuid.to_string(), fremmed_uuid.to_string()];
+        let data = infoboks_data(
+            Some("Z123456"),
+            Some(&groups),
+            Some(Uttrekkstilgang::KrevGruppe(uuid)),
+        )
+        .unwrap();
+        let html = infoboks_markup(&data).into_string();
+
+        assert!(html.contains("Innlogget som"));
+        assert!(html.contains("Z123456"));
+        assert!(html.contains("Innsynsgruppe"));
+        assert!(html.contains(&uuid.to_string()));
+        assert!(!html.contains(fremmed_uuid));
+    }
+
+    #[test]
+    fn infoboks_viser_ikke_fremmed_eller_manglende_gruppe() {
+        let uuid = Uuid::parse_str("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").unwrap();
+        let fremmed_uuid = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let groups = vec![fremmed_uuid.to_string()];
+        let tilgang = Some(Uttrekkstilgang::KrevGruppe(uuid));
+
+        let bare_fremmed =
+            infoboks_markup(&infoboks_data(Some("Z123456"), Some(&groups), tilgang).unwrap())
+                .into_string();
+        assert!(bare_fremmed.contains("Ikke i tokenet"));
+        assert!(!bare_fremmed.contains(fremmed_uuid));
+
+        let tomme_grupper: Vec<String> = vec![];
+        for groups in [None, Some(tomme_grupper.as_slice())] {
+            let mangler =
+                infoboks_markup(&infoboks_data(Some("Z123456"), groups, tilgang).unwrap())
+                    .into_string();
+            assert!(mangler.contains("Ikke i tokenet"));
+            assert!(!mangler.contains(&uuid.to_string()));
+        }
+    }
+
+    #[test]
+    fn infoboks_viser_ikke_konfigurert_for_dev_og_stengt() {
+        for tilgang in [Uttrekkstilgang::Dev, Uttrekkstilgang::Stengt] {
+            let data = infoboks_data(Some("Z123456"), None, Some(tilgang)).unwrap();
+            let html = infoboks_markup(&data).into_string();
+            assert!(html.contains("Ikke konfigurert"));
+        }
+    }
+
+    #[test]
+    fn infoboks_utelates_uten_ansattident_og_escaper_i_begge_fullsider() {
+        let uuid = Uuid::parse_str("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").unwrap();
+        assert!(infoboks_data(None, None, Some(Uttrekkstilgang::KrevGruppe(uuid))).is_none());
+
+        let info = infoboks_data(Some("<script>&"), None, Some(Uttrekkstilgang::Dev)).unwrap();
+        let oversikt = side(
+            &Valg::default(),
+            Tema::Auto,
+            &Toppfelt {
+                stream_ms: None,
+                kritiske_funn: 0,
+                advarsler: 0,
+                signaturfeil: 0,
+            },
+            html! {},
+            html! {},
+            Some(&info),
+        )
+        .into_string();
+        let detalj = enkel_side("Detalj", Tema::Auto, html! {}, Some(&info)).into_string();
+
+        assert!(
+            oversikt.find("<h1>").unwrap() < oversikt.find("<aside class=\"infoboks\"").unwrap()
+        );
+        assert!(!detalj.contains(r#"<form class="tema""#));
+        for html in [&oversikt, &detalj] {
+            assert!(html.contains("<aside class=\"infoboks\""));
+            assert!(html.contains("&lt;script&gt;&amp;"));
+            assert!(!html.contains("<script>&"));
+            assert!(html.contains("Ikke konfigurert"));
+        }
     }
 
     #[test]
