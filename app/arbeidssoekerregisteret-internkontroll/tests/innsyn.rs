@@ -551,6 +551,7 @@ fn innsyn_router_med_pool(
             hwm_version: 1,
             kafka_viewer: None,
             innsyn: Some(InnsynState {
+                uttrekkstilgang: arbeidssoekerregisteret_internkontroll::features::innsyn::http::Uttrekkstilgang::KrevGruppe(Uuid::from_u128(42)),
                 pg_pool: innsyn_pool,
                 topicnavn: Topicnavn::for_miljo(&RuntimeEnv::Local),
                 avro: Arc::new(AvroDecoder::new(app.sr_settings.clone())),
@@ -565,7 +566,7 @@ fn innsyn_router_med_pool(
         ident: NavIdent::new("Z123456".to_string()),
         name: None,
         roles: vec![],
-        groups: vec![],
+        groups: vec![Uuid::from_u128(42).to_string()],
     })))
 }
 

@@ -18,7 +18,11 @@ use crate::features::innlesing::metadata::meldinger::Dekodere;
 use crate::features::innlesing::schema_registry::create_schema_registry_settings;
 use crate::features::innlesing::topic::{load_topic_ids, register_topics};
 use crate::features::innlesing::topic_catalog::subscribed_topics;
-use crate::features::innsyn::{http::InnsynState, sporingslogg, topics::Topicnavn};
+use crate::features::innsyn::{
+    http::{InnsynState, Uttrekkstilgang},
+    sporingslogg,
+    topics::Topicnavn,
+};
 use crate::features::regler::kjoring::spawn_regelkjoring;
 use crate::features::regler::regel::{alle_regler, registrer_regler};
 use crate::features::visualisering::{self, VisState, kafka_viewer::KafkaViewerLenker};
@@ -27,7 +31,14 @@ pub async fn run_app(app_context: AppContext) -> Result<(), Box<dyn Error>> {
     let subscribed_topics = subscribed_topics(app_context.runtime_env.clone());
     let topics = subscribed_topics.topic_names();
     let sr_settings = create_schema_registry_settings(&app_context.runtime_env)?;
+    let prod_gruppe = std::env::var("INNSYN_GRUPPE_ID").ok();
+    let uttrekkstilgang =
+        Uttrekkstilgang::for_miljo(&app_context.runtime_env, prod_gruppe.as_deref());
+    if matches!(uttrekkstilgang, Uttrekkstilgang::Stengt) {
+        tracing::warn!("Innsynsuttrekk er stengt: manglende eller ugyldig tilgangskonfigurasjon");
+    }
     let innsyn = InnsynState {
+        uttrekkstilgang,
         pg_pool: app_context.pg_pool.clone(),
         topicnavn: Topicnavn::for_miljo(&app_context.runtime_env),
         avro: Arc::new(AvroDecoder::new(sr_settings.clone())),
