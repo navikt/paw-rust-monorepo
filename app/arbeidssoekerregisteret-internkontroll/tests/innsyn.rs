@@ -8,12 +8,15 @@ use std::{
     time::Duration,
 };
 
-use arbeidssoekerregisteret_internkontroll::features::innlesing::metadata::record_metadata_id::RecordMetadataId;
+use arbeidssoekerregisteret_internkontroll::features::{
+    innlesing::metadata::record_metadata_id::RecordMetadataId,
+    innsyn::hent_record_metadata::{
+        finn_metadata_for_arbeidssoeker_id, finn_metadata_for_periode_id,
+    },
+};
 use arbeidssoekerregisteret_internkontroll::features::{
     innsyn::{
         arbeidssoeker_ider::finn_arbeidssoeker_ider,
-        egenvurderinger::finn_egenvurderinger,
-        hendelser::finn_hendelser,
         http::InnsynState,
         innhold::{InnholdFeil, hent_innhold},
         kafka_henting::{KafkaHentingFeil, Plassering, hent_fra_kafka},
@@ -491,7 +494,7 @@ async fn profileringer_og_egenvurderinger_begrenser_seg_til_personens_perioder()
                 .unwrap(),
         );
         egenvurderinger.extend(
-            finn_egenvurderinger(&mut tx, topics.egenvurdering, &periode_id)
+            finn_metadata_for_periode_id(&mut tx, topics.egenvurdering, &periode_id)
                 .await
                 .unwrap(),
         );
@@ -807,7 +810,7 @@ async fn http_innsyn_uleselig_melding_gir_trygg_500_uten_zip() {
         .await
         .unwrap();
     let arbeidssoeker_id = *person.arbeidssoeker_ider.iter().next().unwrap();
-    let id = finn_hendelser(&mut conn, topics.hendelselogg, arbeidssoeker_id)
+    let id = finn_metadata_for_arbeidssoeker_id(&mut conn, topics.hendelselogg, arbeidssoeker_id)
         .await
         .unwrap()[0]
         .id;
