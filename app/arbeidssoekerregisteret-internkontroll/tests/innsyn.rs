@@ -612,6 +612,97 @@ async fn zip_json_filer(
     filer
 }
 
+/// CSV-filene i zip-filen som (kolonner, rader).
+type CsvFil = (Vec<String>, Vec<Vec<String>>);
+
+async fn zip_csv_filer(
+    response: axum::response::Response,
+) -> std::collections::BTreeMap<String, CsvFil> {
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/zip"
+    );
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let mut arkiv = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(arkiv.len(), 4);
+
+    let mut filer = std::collections::BTreeMap::new();
+    for navn in [
+        "hendelser.csv",
+        "bekreftelser.csv",
+        "profileringer.csv",
+        "egenvurderinger.csv",
+    ] {
+        let mut innhold = Vec::new();
+        arkiv
+            .by_name(navn)
+            .unwrap()
+            .read_to_end(&mut innhold)
+            .unwrap();
+        let innhold = innhold
+            .strip_prefix(b"\xEF\xBB\xBF")
+            .unwrap_or_else(|| panic!("{navn} skal starte med BOM"));
+        let mut rader = csv::ReaderBuilder::new()
+            .delimiter(b';')
+            .has_headers(false)
+            .from_reader(innhold)
+            .into_records()
+            .map(|rad| rad.unwrap().iter().map(str::to_string).collect::<Vec<_>>());
+        let kolonner = rader.next().unwrap_or_default();
+        let rader: Vec<_> = rader.collect();
+        for rad in &rader {
+            assert_eq!(rad.len(), kolonner.len(), "{navn}");
+        }
+        filer.insert(navn.to_string(), (kolonner, rader));
+    }
+    filer
+}
+
+/// Alle enkeltverdier i en melding som tekst, uten `null` og tom tekst.
+fn verdier(verdi: &Value, ut: &mut Vec<String>) {
+    match verdi {
+        Value::Object(felt) => felt.values().for_each(|v| verdier(v, ut)),
+        Value::Array(liste) => liste.iter().for_each(|v| verdier(v, ut)),
+        Value::Null => {}
+        Value::String(tekst) if tekst.is_empty() => {}
+        Value::String(tekst) => ut.push(tekst.clone()),
+        annet => ut.push(annet.to_string()),
+    }
+}
+
+/// Hver verdi i JSON-meldingen står i nøyaktig én celle i CSV-raden, og ingen
+/// celle har JSON.
+fn assert_samme_innhold(navn: &str, json: &Value, csv: &CsvFil) {
+    let meldinger = json.as_array().unwrap();
+    let (kolonner, rader) = csv;
+    assert_eq!(rader.len(), meldinger.len(), "{navn}");
+    let mut unike = kolonner.clone();
+    unike.sort();
+    unike.dedup();
+    assert_eq!(unike.len(), kolonner.len(), "{navn} har like kolonnenavn");
+    for (melding, rad) in meldinger.iter().zip(rader) {
+        let mut forventet = Vec::new();
+        verdier(melding, &mut forventet);
+        forventet.sort();
+        let mut celler: Vec<_> = rad.iter().filter(|c| !c.is_empty()).cloned().collect();
+        celler.sort();
+        assert_eq!(celler, forventet, "{navn}");
+        for celle in &celler {
+            assert!(
+                !celle.starts_with('{') && !celle.starts_with('['),
+                "{navn}: {celle}"
+            );
+        }
+    }
+}
+
+fn celle<'a>(csv: &'a CsvFil, rad: usize, kolonne: &str) -> &'a str {
+    let (kolonner, rader) = csv;
+    let indeks = kolonner.iter().position(|k| k == kolonne).unwrap();
+    &rader[rad][indeks]
+}
+
 fn assert_innsyn_filename(response: &axum::response::Response) {
     let disposition = response
         .headers()
@@ -1046,4 +1137,46 @@ async fn kafka_henting_kontrollerer_profilering_og_lager_zip_uttrekk() {
         1
     );
     assert_eq!(sporingslogg.meldinger.lock().unwrap().len(), 1);
+
+    let response = post_skjema(
+        &router,
+        "/stats/innsyn/uttrekk",
+        &format!("identitetsnummer={B}&aarsak={AARSAK}&format=csv"),
+    )
+    .await;
+    assert_innsyn_filename(&response);
+    let csv = zip_csv_filer(response).await;
+    for (csv_navn, json_navn, liste) in [
+        ("hendelser.csv", "hendelser.json", "hendelseslogg"),
+        ("bekreftelser.csv", "bekreftelser.json", "bekreftelser"),
+        ("profileringer.csv", "profileringer.json", "profileringer"),
+        (
+            "egenvurderinger.csv",
+            "profileringer.json",
+            "egenvurderinger",
+        ),
+    ] {
+        assert_samme_innhold(csv_navn, &filer[json_navn][liste], &csv[csv_navn]);
+    }
+    assert!(!csv["hendelser.csv"].1.is_empty());
+    for (csv_navn, liste) in [
+        ("profileringer.csv", "profileringer"),
+        ("egenvurderinger.csv", "egenvurderinger"),
+    ] {
+        let tidspunkt = filer["profileringer.json"][liste][0]["sendtInnAv"]["tidspunkt"]
+            .as_str()
+            .unwrap();
+        assert!(tidspunkt.ends_with('Z'), "{tidspunkt}");
+        assert_eq!(celle(&csv[csv_navn], 0, "sendtInnAv.tidspunkt"), tidspunkt);
+    }
+    assert_eq!(sporingslogg.meldinger.lock().unwrap().len(), 2);
+
+    let response = post_skjema(
+        &router,
+        "/stats/innsyn/uttrekk",
+        &format!("identitetsnummer={B}&aarsak={AARSAK}&format=xml"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(sporingslogg.meldinger.lock().unwrap().len(), 2);
 }

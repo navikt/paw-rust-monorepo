@@ -1,7 +1,7 @@
 //! Ruten for nedlasting. Rekkefølgen i [`last_ned`] er viktig:
 //! 0. skjemaet kommer fra vår egen side, 1. hvem spør og har personen tilgang,
 //! 2. gyldig identitetsnummer og årsak, 3. sporingslogg (stopp ved feil),
-//! 4. uttrekk, 5. zip-fil.
+//! 4. uttrekk, 5. zip-fil i valgt format (JSON er standard).
 
 use std::sync::Arc;
 
@@ -29,7 +29,7 @@ use super::{
     side,
     sporingslogg::{self, Sporingslogg},
     topics::Topicnavn,
-    uttrekk::{self, Uttrekk, UttrekkFeil},
+    uttrekk::{self, Format, Uttrekk, UttrekkFeil},
     zip,
 };
 use crate::features::visualisering::html::{self, Tema, enkel_side};
@@ -79,6 +79,8 @@ pub fn routes<S: Clone + Send + Sync + 'static>(state: InnsynState) -> Router<S>
 pub struct Skjema {
     identitetsnummer: String,
     aarsak: String,
+    #[serde(default)]
+    format: Format,
 }
 
 async fn last_ned(
@@ -204,7 +206,7 @@ async fn last_ned(
     };
 
     // 5. Zip-fil
-    let innhold = match zip::pakk(&uttrekk.filer()) {
+    let innhold = match lag_zip(&uttrekk, skjema.format) {
         Ok(innhold) => innhold,
         Err(feil) => {
             tracing::error!(nav_ident, %feil, "Kunne ikke lage zip-fil for innsyn");
@@ -227,6 +229,13 @@ async fn last_ned(
         innhold,
     )
         .into_response()
+}
+
+fn lag_zip(uttrekk: &Uttrekk, format: Format) -> Result<Vec<u8>, zip::ZipFeil> {
+    match format {
+        Format::Json => zip::pakk(&uttrekk.filer()),
+        Format::Csv => zip::pakk_filer(&uttrekk.csv_filer()?),
+    }
 }
 
 async fn hent(

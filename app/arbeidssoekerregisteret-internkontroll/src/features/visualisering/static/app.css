@@ -124,6 +124,10 @@ td.bryt { white-space: normal; min-width: 20rem; }
 .innsyn input, .innsyn button { min-height: 2.5rem; font: inherit; }
 .innsyn input { min-width: 0; padding: 0 0.5rem; }
 .innsyn button { justify-self: start; margin-top: 0.625rem; padding: 0.25rem 0.75rem; }
+.innsyn .format { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; margin: 0.625rem 0 0; padding: 0; border: 0; }
+.innsyn .format legend { padding: 0; margin-bottom: 0.375rem; font-weight: 600; }
+.innsyn .format label { display: inline-flex; align-items: center; gap: 0.375rem; font-weight: normal; }
+.innsyn .format input { min-height: 0; padding: 0; }
 
 .skjult { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .funn-detaljer { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }

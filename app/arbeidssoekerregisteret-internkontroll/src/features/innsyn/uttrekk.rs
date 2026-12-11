@@ -26,13 +26,14 @@ use std::collections::BTreeSet;
 
 use paw_kafka::kafka_config::KafkaConfig;
 use schema_registry_converter::async_impl::avro::AvroDecoder;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use types::{arbeidssoekerperiode_id::ArbeidssoekerperiodeId, identitetsnummer::Identitetsnummer};
 
 use super::{
+    csv::{CsvFeil, lister, til_csv},
     hent_record_metadata::{finn_metadata_for_arbeidssoeker_id, finn_metadata_for_periode_id},
     innhold::{InnholdFeil, hent_innhold},
     json::{
@@ -119,7 +120,32 @@ static HENDELSE_DOKUMENTASJON: HendelseDokumentasjon = HendelseDokumentasjon {
     opplysninger_om_arbeidssoeker: "Opplysninger om arbeidssøkeren sendes inn.",
 };
 
+/// Formatet på filene i zip-filen. JSON er standard.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    #[default]
+    Json,
+    Csv,
+}
+
 impl Uttrekk {
+    /// Den samme dataen som [`Uttrekk::filer`], som CSV. Profileringer og
+    /// egenvurderinger får hver sin fil. CSV-filene har ikke «utrekk-info» og
+    /// «doc», bare meldingene.
+    pub fn csv_filer(&self) -> Result<[(&'static str, Vec<u8>); 4], CsvFeil> {
+        let [hendelser] = lister(&self.hendelser, &["hendelseslogg"])?;
+        let [bekreftelser] = lister(&self.bekreftelser, &["bekreftelser"])?;
+        let [profileringer, egenvurderinger] =
+            lister(&self.profileringer, &["profileringer", "egenvurderinger"])?;
+        Ok([
+            ("hendelser.csv", til_csv(hendelser)?),
+            ("bekreftelser.csv", til_csv(bekreftelser)?),
+            ("profileringer.csv", til_csv(profileringer)?),
+            ("egenvurderinger.csv", til_csv(egenvurderinger)?),
+        ])
+    }
+
     pub fn filer(&self) -> [(&'static str, UttrekkDokument<'_>); 3] {
         let dokument = |navn, innhold, doc| UttrekkDokument {
             uttrekk_info: UttrekkInfo {
@@ -387,6 +413,57 @@ mod tests {
                         < tekst.find(&format!("\n  \"{innholdsblokk}\": [")).unwrap()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn csv_filer_har_samme_meldinger_uten_info_og_doc() {
+        let uttrekk = Uttrekk {
+            hendelser: json!({"hendelseslogg": [
+                {"hendelseType": "intern.v1.startet", "metadata": {"tidspunkt": "2024-01-01T12:00:00Z"}},
+            ]}),
+            bekreftelser: json!({"bekreftelser": []}),
+            profileringer: json!({
+                "profileringer": [{"profilertTil": "ANTATT_GODE_MULIGHETER"}],
+                "egenvurderinger": [{"sendtInnAv": {"tidspunkt": "2024-01-02T08:00:00Z"}}],
+            }),
+            antall_meldinger: 3,
+            generert: "tidspunkt".into(),
+            identitetsnummer: "00000000000".into(),
+            identitetsnumre: vec!["00000000000".into()],
+        };
+        let filer = uttrekk.csv_filer().unwrap();
+        let tekst = |navn: &str| {
+            let (_, bytes) = filer.iter().find(|(n, _)| *n == navn).unwrap();
+            String::from_utf8(bytes[3..].to_vec()).unwrap()
+        };
+
+        assert_eq!(
+            filer.iter().map(|(navn, _)| *navn).collect::<Vec<_>>(),
+            [
+                "hendelser.csv",
+                "bekreftelser.csv",
+                "profileringer.csv",
+                "egenvurderinger.csv"
+            ]
+        );
+        assert_eq!(
+            tekst("hendelser.csv"),
+            "hendelseType;metadata.tidspunkt\r\nintern.v1.startet;2024-01-01T12:00:00Z\r\n"
+        );
+        assert_eq!(tekst("bekreftelser.csv"), "");
+        assert_eq!(
+            tekst("profileringer.csv"),
+            "profilertTil\r\nANTATT_GODE_MULIGHETER\r\n"
+        );
+        assert_eq!(
+            tekst("egenvurderinger.csv"),
+            "sendtInnAv.tidspunkt\r\n2024-01-02T08:00:00Z\r\n"
+        );
+        for (_, bytes) in &filer {
+            let tekst = String::from_utf8_lossy(bytes);
+            assert!(!tekst.contains("00000000000"));
+            assert!(!tekst.contains("utrekk-info"));
         }
     }
 }

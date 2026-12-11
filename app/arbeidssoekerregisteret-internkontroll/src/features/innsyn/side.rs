@@ -32,6 +32,17 @@ pub fn fane(nav_ident: Option<&str>) -> Markup {
             }
             input #aarsak name="aarsak" type="text" autocomplete="off"
                 maxlength=(MAKS_TEGN) aria-describedby="aarsak-hjelp" required;
+            fieldset.format {
+                legend { "Format" }
+                label {
+                    input name="format" type="radio" value="json" checked;
+                    " JSON"
+                }
+                label {
+                    input name="format" type="radio" value="csv";
+                    " CSV for Excel"
+                }
+            }
             p {
                 @if let Some(nav_ident) = nav_ident {
                     strong { "Forespørselen logges i auditloggen på " (nav_ident) "." }
@@ -62,6 +73,21 @@ pub fn fane(nav_ident: Option<&str>) -> Markup {
                     "Alle profileringer for periodene, hentet fra Kafka, og alle egenvurderinger."
                 }
             }
+            p {
+                "Velger du CSV, får du de samme meldingene i fire filer: hendelser.csv, "
+                "bekreftelser.csv, profileringer.csv og egenvurderinger.csv. Hver rad er "
+                "én melding. Nestede felt får egne kolonner, for eksempel "
+                "sendtInnAv.tidspunkt. Elementer i lister nummereres fra 0, for eksempel "
+                "identiteter.0.identitet."
+            }
+            p {
+                "CSV-filene er laget for norsk Excel. Tekst som starter med =, +, - eller @ "
+                "får en apostrof foran, så Excel ikke leser den som en formel. Excel fjerner "
+                "innledende nuller i tall. Et identitetsnummer som starter med 0, mister "
+                "derfor nullen når du åpner filen direkte. Uttrekksinformasjonen og "
+                "forklaringen av hendelsestypene som står øverst i JSON-filene, er ikke med "
+                "i CSV-filene."
+            }
         }
     }
 }
@@ -78,6 +104,14 @@ pub fn feil(tekst: &str) -> Markup {
 #[cfg(test)]
 mod tests {
     use super::fane;
+
+    #[test]
+    fn fane_har_formatvalg_med_json_som_standard() {
+        let html = fane(None).into_string();
+
+        assert!(html.contains(r#"<input name="format" type="radio" value="json" checked>"#));
+        assert!(html.contains(r#"<input name="format" type="radio" value="csv">"#));
+    }
 
     #[test]
     fn fane_viser_innsynsmelding_med_nav_ident() {

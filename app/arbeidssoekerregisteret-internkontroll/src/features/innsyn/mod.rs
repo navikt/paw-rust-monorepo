@@ -2,6 +2,8 @@
 //!
 //! Hentes fra Innsyn-fanen i visualiseringen. Uttrekket lastes ned som én
 //! zip-fil med `hendelser.json`, `bekreftelser.json` og `profileringer.json`.
+//! Velger saksbehandleren CSV, inneholder zip-filen i stedet `hendelser.csv`,
+//! `bekreftelser.csv`, `profileringer.csv` og `egenvurderinger.csv`.
 //! Stegene ligger i hver sin fil, så hvert steg kan leses og kontrolleres for seg:
 //!
 //! | Steg | Fil                       | Fra               | Til                         |
@@ -24,8 +26,8 @@
 //! profileringer og egenvurderinger. Hvert steg har én enkel SQL-spørring mot
 //! én tabell, uten join. `typer.rs` har typene for topic, partisjon og offset,
 //! `melding.rs` hvor en melding ligger, `uttrekk.rs` setter stegene sammen,
-//! `json.rs` lager JSON, `zip.rs` pakker filene, `sporingslogg.rs` skriver til
-//! sporingsloggen og `http.rs` har ruten.
+//! `json.rs` lager JSON, `csv.rs` gjør JSON om til CSV, `zip.rs` pakker
+//! filene, `sporingslogg.rs` skriver til sporingsloggen og `http.rs` har ruten.
 //!
 //! Stegene er bevisst ikke slått sammen til én spørring. Uttrekket kjøres
 //! sjelden, og det er viktigere at hvert steg er lett å kontrollere enn at det
@@ -33,6 +35,7 @@
 
 pub mod aarsak;
 pub mod arbeidssoeker_ider;
+pub mod csv;
 pub mod hent_record_metadata;
 pub mod http;
 pub mod identitetsnumre;
