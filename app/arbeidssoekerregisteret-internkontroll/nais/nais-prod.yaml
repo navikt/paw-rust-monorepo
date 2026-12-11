@@ -9,7 +9,7 @@ spec:
   image: {{ image }}
   port: 8080
   ingresses:
-    - https://internkontroll-arbeidssoekerregisteret.ansatt.nav.no/stats
+    - https://internkontroll-arbeidssoekerregisteret.intern.nav.no/stats
   strategy:
     type: Recreate
   replicas:
