@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::{
@@ -15,7 +16,11 @@ use paw_oauth2_resource_server::oauth2::{
 use tower::ServiceExt;
 
 use super::{VisState, routes};
-use crate::features::innsyn::{http::InnsynState, sporingslogg::Sporingslogg, topics::Topicnavn};
+use crate::features::innsyn::{
+    http::{InnsynState, Uttrekkstilgang},
+    sporingslogg::Sporingslogg,
+    topics::Topicnavn,
+};
 use paw_kafka::kafka_config::KafkaConfig;
 use paw_rust_base::env::RuntimeEnv;
 use schema_registry_converter::async_impl::{avro::AvroDecoder, schema_registry::SrSettings};
@@ -60,6 +65,7 @@ impl Sporingslogg for SkalIkkeBrukes {
 
 fn innsyn_state() -> InnsynState {
     InnsynState {
+        uttrekkstilgang: Uttrekkstilgang::Dev,
         pg_pool: sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://unused:unused@localhost/unused")
             .unwrap(),
@@ -303,4 +309,77 @@ async fn innsyn_uten_innlogget_ansatt_avvises_foer_sporingslogg() {
         let response = post_innsyn(&app, sti, None).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN, "{sti}");
     }
+}
+
+const TEST_GRUPPE: &str = "8b853860-1dea-4259-9b82-b36489101b02";
+
+#[derive(Default)]
+struct StoppVedSporingslogg(AtomicUsize);
+
+impl Sporingslogg for StoppVedSporingslogg {
+    fn logg_blokkerende(&self, _: &str, _: &NavIdent, _: &Identitetsnummer) -> Result<(), String> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Err("syntetisk feil før datauthenting".to_owned())
+    }
+}
+
+#[tokio::test]
+async fn innsyn_sjekker_gruppe_fra_validert_token_foer_sporingslogg() {
+    let ansatt = |claims: serde_json::Value| {
+        let mut claims = claims;
+        claims["oid"] = "ansatt-oid".into();
+        claims["NAVident"] = "Z999999".into();
+        token(claims)
+    };
+    let riktig = ansatt(serde_json::json!({"groups": [TEST_GRUPPE]}));
+    let feil = ansatt(serde_json::json!({"groups": [format!("{TEST_GRUPPE}-ekstra")]}));
+    let uten = nav_ansatt_token();
+    let overage = ansatt(serde_json::json!({"hasgroups": true}));
+    let feil_type = ansatt(serde_json::json!({"groups": TEST_GRUPPE}));
+    let prod = RuntimeEnv::ProdGcp;
+    for (miljo, gruppe, token, skal_na_sporingslogg) in [
+        (&prod, Some(TEST_GRUPPE), &riktig, true),
+        (&prod, Some(TEST_GRUPPE), &feil, false),
+        (&prod, Some(TEST_GRUPPE), &uten, false),
+        (&prod, Some(TEST_GRUPPE), &overage, false),
+        (&prod, Some(TEST_GRUPPE), &feil_type, false),
+        (&prod, None, &riktig, false),
+        (&prod, Some("ugyldig"), &riktig, false),
+        (&RuntimeEnv::DevGcp, None, &uten, true),
+        (
+            &RuntimeEnv::UnknownEnv("ukjent".into()),
+            None,
+            &riktig,
+            false,
+        ),
+    ] {
+        let logg = Arc::new(StoppVedSporingslogg::default());
+        let mut state = state();
+        let innsyn = state.innsyn.as_mut().unwrap();
+        innsyn.uttrekkstilgang = Uttrekkstilgang::for_miljo(miljo, gruppe);
+        innsyn.sporingslogg = logg.clone();
+        let pool = innsyn.pg_pool.clone();
+        let app = routes(state, Some(auth_state()));
+        let response = post_innsyn(&app, INNSYN_RUTER[0], Some(token)).await;
+        let forventet = if skal_na_sporingslogg {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        assert_eq!(response.status(), forventet, "{miljo}");
+        assert_eq!(
+            logg.0.load(Ordering::Relaxed),
+            usize::from(skal_na_sporingslogg)
+        );
+        assert_eq!(pool.size(), 0);
+    }
+}
+
+#[cfg(not(feature = "local"))]
+#[test]
+fn manglende_naismiljo_gir_ikke_lokalt_unntak() {
+    assert!(matches!(
+        Uttrekkstilgang::for_miljo(&RuntimeEnv::Local, Some(TEST_GRUPPE)),
+        Uttrekkstilgang::Stengt
+    ));
 }

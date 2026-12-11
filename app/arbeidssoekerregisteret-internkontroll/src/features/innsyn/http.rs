@@ -1,5 +1,5 @@
 //! Ruten for nedlasting. Rekkefølgen i [`last_ned`] er viktig:
-//! 0. skjemaet kommer fra vår egen side, 1. hvem spør (NAV-ident),
+//! 0. skjemaet kommer fra vår egen side, 1. hvem spør og har personen tilgang,
 //! 2. gyldig identitetsnummer og årsak, 3. sporingslogg (stopp ved feil),
 //! 4. uttrekk, 5. zip-fil.
 
@@ -14,11 +14,13 @@ use axum::{
 };
 use oauth2::principal::Principal;
 use paw_kafka::kafka_config::KafkaConfig;
+use paw_rust_base::env::RuntimeEnv;
 use schema_registry_converter::async_impl::avro::AvroDecoder;
 use serde::Deserialize;
 use sqlx::PgPool;
 use time::{OffsetDateTime, macros::format_description};
 use types::{identitetsnummer::Identitetsnummer, nav_ident::NavIdent};
+use uuid::Uuid;
 
 use super::{
     aarsak::Aarsak,
@@ -34,11 +36,36 @@ use crate::features::visualisering::html::{Tema, enkel_side};
 
 #[derive(Clone)]
 pub struct InnsynState {
+    pub uttrekkstilgang: Uttrekkstilgang,
     pub pg_pool: PgPool,
     pub topicnavn: Topicnavn,
     pub avro: Arc<AvroDecoder>,
     pub kafka_config: KafkaConfig,
     pub sporingslogg: Arc<dyn Sporingslogg>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Uttrekkstilgang {
+    KrevGruppe(Uuid),
+    Dev,
+    #[cfg(feature = "local")]
+    Lokal,
+    Stengt,
+}
+
+impl Uttrekkstilgang {
+    pub fn for_miljo(miljo: &RuntimeEnv, prod_gruppe: Option<&str>) -> Self {
+        match miljo {
+            RuntimeEnv::ProdGcp => match prod_gruppe.and_then(|id| Uuid::parse_str(id).ok()) {
+                Some(id) if !id.is_nil() => Self::KrevGruppe(id),
+                _ => Self::Stengt,
+            },
+            RuntimeEnv::DevGcp => Self::Dev,
+            #[cfg(feature = "local")]
+            RuntimeEnv::Local => Self::Lokal,
+            _ => Self::Stengt,
+        }
+    }
 }
 
 /// Ruten må legges inn før auth-lagene i visualiseringen, så den krever innlogging.
@@ -74,10 +101,23 @@ async fn last_ned(
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    // 1. Hvem spør
-    let Some(aktor) = aktor(principal.as_ref().map(|Extension(p)| p)) else {
+    // 1. Hvem spør, og får vedkommende ta ut data?
+    let principal = principal.as_ref().map(|Extension(p)| p);
+    let Some(aktor) = aktor(principal) else {
         return StatusCode::FORBIDDEN.into_response();
     };
+    match (state.uttrekkstilgang, principal) {
+        (Uttrekkstilgang::KrevGruppe(gruppe), Some(Principal::NavAnsatt(ansatt))) => {
+            let forventet = gruppe.to_string();
+            if !ansatt.groups.contains(&forventet) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+        }
+        (Uttrekkstilgang::Dev, Some(Principal::NavAnsatt(_))) => {}
+        #[cfg(feature = "local")]
+        (Uttrekkstilgang::Lokal, _) => {}
+        _ => return StatusCode::FORBIDDEN.into_response(),
+    }
     let nav_ident = aktor.as_ref().to_string();
 
     // 2. Gyldig identitetsnummer og årsak. Mellomrom fra innliming fjernes
