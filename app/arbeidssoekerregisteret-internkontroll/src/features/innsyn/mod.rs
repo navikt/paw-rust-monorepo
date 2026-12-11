@@ -43,7 +43,6 @@ pub mod melding;
 pub mod perioder;
 pub mod person;
 pub mod profilering_kontroll;
-pub mod profileringer;
 pub mod sammenslaainger;
 pub mod side;
 pub mod sporingslogg;
