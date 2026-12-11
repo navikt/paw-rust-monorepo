@@ -4,6 +4,7 @@
 //! zip-fil med `hendelser.json`, `bekreftelser.json` og `profileringer.json`.
 //! Velger saksbehandleren CSV, inneholder zip-filen i stedet `hendelser.csv`,
 //! `bekreftelser.csv`, `profileringer.csv` og `egenvurderinger.csv`.
+//! `tidslinje.csv` er med i begge formatene: én rad per melding, eldste først.
 //! Stegene ligger i hver sin fil, så hvert steg kan leses og kontrolleres for seg:
 //!
 //! | Steg | Fil                       | Fra               | Til                         |
@@ -26,8 +27,8 @@
 //! profileringer og egenvurderinger. Hvert steg har én enkel SQL-spørring mot
 //! én tabell, uten join. `typer.rs` har typene for topic, partisjon og offset,
 //! `melding.rs` hvor en melding ligger, `uttrekk.rs` setter stegene sammen,
-//! `json.rs` lager JSON, `csv.rs` gjør JSON om til CSV, `zip.rs` pakker
-//! filene, `sporingslogg.rs` skriver til sporingsloggen og `http.rs` har ruten.
+//! `json.rs` lager JSON, `csv.rs` gjør JSON om til CSV, `tidslinje.rs` lager
+//! tidslinjen, `zip.rs` pakker filene, `sporingslogg.rs` skriver til sporingsloggen og `http.rs` har ruten.
 //!
 //! Stegene er bevisst ikke slått sammen til én spørring. Uttrekket kjøres
 //! sjelden, og det er viktigere at hvert steg er lett å kontrollere enn at det
@@ -49,6 +50,7 @@ pub mod profilering_kontroll;
 pub mod sammenslaainger;
 pub mod side;
 pub mod sporingslogg;
+pub mod tidslinje;
 pub mod topics;
 pub mod typer;
 pub mod uttrekk;

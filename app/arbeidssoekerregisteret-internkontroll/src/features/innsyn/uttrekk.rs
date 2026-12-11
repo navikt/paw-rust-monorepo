@@ -46,8 +46,10 @@ use super::{
     person::{Person, PersonFeil, finn_person},
     profilering_kontroll::{ProfileringKontrollFeil, kontroller_profilering},
     sammenslaainger::SammenslaaingFeil,
+    tidslinje::{self, Kilde, Meldingstype},
     topics::{TopicFeil, Topicnavn, Topics, finn_topics},
     typer::Topic,
+    zip::ZipFeil,
 };
 use crate::features::innlesing::metadata::record_metadata_id::RecordMetadataId;
 use types::arbeidssoeker_id::ArbeidssoekerId;
@@ -144,6 +146,71 @@ impl Uttrekk {
             ("profileringer.csv", til_csv(profileringer)?),
             ("egenvurderinger.csv", til_csv(egenvurderinger)?),
         ])
+    }
+
+    /// Filene i zip-filen i valgt format, og `tidslinje.csv` sist.
+    pub fn zip_filer(&self, format: Format) -> Result<Vec<(&'static str, Vec<u8>)>, ZipFeil> {
+        use Meldingstype::*;
+        let [hendelser] = lister(&self.hendelser, &["hendelseslogg"])?;
+        let [bekreftelser] = lister(&self.bekreftelser, &["bekreftelser"])?;
+        let [profileringer, egenvurderinger] =
+            lister(&self.profileringer, &["profileringer", "egenvurderinger"])?;
+
+        let (mut filer, tidslinje) = match format {
+            Format::Json => {
+                let [h, b, p] = self.filer();
+                let filer = vec![
+                    (h.0, serde_json::to_vec_pretty(&h.1)?),
+                    (b.0, serde_json::to_vec_pretty(&b.1)?),
+                    (p.0, serde_json::to_vec_pretty(&p.1)?),
+                ];
+                let kilder = [
+                    Kilde::json(
+                        Hendelse,
+                        hendelser,
+                        filer[0].0,
+                        &filer[0].1,
+                        "hendelseslogg",
+                    )?,
+                    Kilde::json(
+                        Bekreftelse,
+                        bekreftelser,
+                        filer[1].0,
+                        &filer[1].1,
+                        "bekreftelser",
+                    )?,
+                    Kilde::json(
+                        Profilering,
+                        profileringer,
+                        filer[2].0,
+                        &filer[2].1,
+                        "profileringer",
+                    )?,
+                    Kilde::json(
+                        Egenvurdering,
+                        egenvurderinger,
+                        filer[2].0,
+                        &filer[2].1,
+                        "egenvurderinger",
+                    )?,
+                ];
+                let tidslinje = tidslinje::lag(&kilder)?;
+                (filer, tidslinje)
+            }
+            Format::Csv => {
+                let filer = self.csv_filer()?.to_vec();
+                let kilder = [
+                    Kilde::csv(Hendelse, hendelser, filer[0].0),
+                    Kilde::csv(Bekreftelse, bekreftelser, filer[1].0),
+                    Kilde::csv(Profilering, profileringer, filer[2].0),
+                    Kilde::csv(Egenvurdering, egenvurderinger, filer[3].0),
+                ];
+                let tidslinje = tidslinje::lag(&kilder)?;
+                (filer, tidslinje)
+            }
+        };
+        filer.push((tidslinje::FILNAVN, tidslinje));
+        Ok(filer)
     }
 
     pub fn filer(&self) -> [(&'static str, UttrekkDokument<'_>); 3] {
@@ -413,6 +480,137 @@ mod tests {
                         < tekst.find(&format!("\n  \"{innholdsblokk}\": [")).unwrap()
                 );
             }
+        }
+    }
+
+    fn uttrekk_med_alle_typer() -> Uttrekk {
+        let utfoert = |t: &str, id: &str| json!({"type": t, "id": id});
+        Uttrekk {
+            hendelser: json!({"hendelseslogg": [
+                {"hendelseType": "intern.v1.startet", "hendelseId": "h1",
+                 "metadata": {"tidspunkt": "2024-01-01T10:00:00Z", "utfoertAv": utfoert("SLUTTBRUKER", "01017012345")},
+                 "opplysninger": ["A", "B"]},
+                {"hendelseType": "intern.v1.avsluttet", "hendelseId": "h2",
+                 "metadata": {"tidspunkt": "2024-03-01T10:00:00Z", "utfoertAv": utfoert("VEILEDER", "Z123456")}},
+            ]}),
+            bekreftelser: json!({"bekreftelser": [
+                {"id": "b1", "svar": {"sendtInnAv": {"tidspunkt": "2024-02-01T10:00:00Z", "utfoertAv": utfoert("SLUTTBRUKER", "01017012345")}}},
+            ]}),
+            profileringer: json!({
+                "profileringer": [{"id": "p1", "sendtInnAv": {"tidspunkt": "2024-01-01T10:00:01Z", "utfoertAv": utfoert("SYSTEM", "x")}}],
+                "egenvurderinger": [{"id": "e1", "sendtInnAv": {"tidspunkt": "2024-01-05T10:00:00Z", "utfoertAv": utfoert("SLUTTBRUKER", "01017012345")}}],
+            }),
+            antall_meldinger: 5,
+            generert: "tidspunkt".into(),
+            identitetsnummer: "01017012345".into(),
+            identitetsnumre: vec!["01017012345".into()],
+        }
+    }
+
+    fn tidslinje_rader(filer: &[(&'static str, Vec<u8>)]) -> Vec<Vec<String>> {
+        let (navn, bytes) = filer.last().unwrap();
+        assert_eq!(*navn, "tidslinje.csv");
+        ::csv::ReaderBuilder::new()
+            .delimiter(b';')
+            .from_reader(&bytes[3..])
+            .into_records()
+            .map(|rad| rad.unwrap().iter().map(str::to_string).collect())
+            .collect()
+    }
+
+    #[test]
+    fn tidslinjen_peker_paa_linjen_der_meldingen_starter_i_json() {
+        let filer = uttrekk_med_alle_typer().zip_filer(Format::Json).unwrap();
+        assert_eq!(
+            filer.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+            [
+                "hendelser.json",
+                "bekreftelser.json",
+                "profileringer.json",
+                "tidslinje.csv"
+            ]
+        );
+        let rader = tidslinje_rader(&filer);
+        let ider: Vec<_> = rader
+            .iter()
+            .map(|rad| {
+                let (fil, linje) = rad[3].split_once(':').unwrap();
+                let linje: usize = linje.parse().unwrap();
+                let (_, innhold) = filer.iter().find(|(n, _)| *n == fil).unwrap();
+                let linjer: Vec<_> = std::str::from_utf8(innhold).unwrap().lines().collect();
+                let slutt = (linje - 1..linjer.len())
+                    .find(|&i| matches!(linjer[i], "    }" | "    },"))
+                    .unwrap();
+                let tekst = linjer[linje - 1..=slutt].join("\n");
+                let melding: Value = serde_json::from_str(tekst.trim_end_matches(',')).unwrap();
+                let tidspunkt = melding
+                    .pointer("/metadata/tidspunkt")
+                    .or_else(|| melding.pointer("/svar/sendtInnAv/tidspunkt"))
+                    .or_else(|| melding.pointer("/sendtInnAv/tidspunkt"))
+                    .unwrap();
+                assert_eq!(tidspunkt, &json!(rad[0]));
+                melding
+                    .get("hendelseId")
+                    .or_else(|| melding.get("id"))
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+
+        assert_eq!(ider, ["h1", "p1", "e1", "b1", "h2"]);
+        assert_eq!(
+            rader
+                .iter()
+                .map(|r| [r[1].as_str(), r[2].as_str()])
+                .collect::<Vec<_>>(),
+            [
+                ["Startet arbeidssøkerperiode", "Bruker:01017012345"],
+                ["Profilert", "System"],
+                ["Sendte inn egenvurdering", "Bruker:01017012345"],
+                ["Sendte inn bekreftelse", "Bruker:01017012345"],
+                ["Avsluttet arbeidssøkerperiode", "Veileder:Z123456"],
+            ]
+        );
+    }
+
+    #[test]
+    fn tidslinjen_peker_paa_raden_i_excel_for_csv() {
+        let filer = uttrekk_med_alle_typer().zip_filer(Format::Csv).unwrap();
+        assert_eq!(
+            filer.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+            [
+                "hendelser.csv",
+                "bekreftelser.csv",
+                "profileringer.csv",
+                "egenvurderinger.csv",
+                "tidslinje.csv"
+            ]
+        );
+        let refs: Vec<_> = tidslinje_rader(&filer)
+            .into_iter()
+            .map(|r| r[3].clone())
+            .collect();
+        assert_eq!(
+            refs,
+            [
+                "hendelser.csv:2",
+                "profileringer.csv:2",
+                "egenvurderinger.csv:2",
+                "bekreftelser.csv:2",
+                "hendelser.csv:3"
+            ]
+        );
+    }
+
+    #[test]
+    fn json_filene_er_uendret_av_tidslinjen() {
+        let uttrekk = uttrekk_med_alle_typer();
+        let filer = uttrekk.zip_filer(Format::Json).unwrap();
+        for ((navn, dokument), (fil, bytes)) in uttrekk.filer().iter().zip(&filer) {
+            assert_eq!(navn, fil);
+            assert_eq!(bytes, &serde_json::to_vec_pretty(dokument).unwrap());
         }
     }
 

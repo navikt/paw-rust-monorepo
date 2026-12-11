@@ -56,7 +56,7 @@ pub fn fane(nav_ident: Option<&str>) -> Markup {
         }
         details {
             summary { "Hva er med i uttrekket" }
-            p { "En zip-fil med tre JSON-filer:" }
+            p { "En zip-fil med tre JSON-filer og en tidslinje:" }
             dl {
                 dt { "hendelser.json" }
                 dd {
@@ -71,6 +71,13 @@ pub fn fane(nav_ident: Option<&str>) -> Markup {
                 dt { "profileringer.json" }
                 dd {
                     "Alle profileringer for periodene, hentet fra Kafka, og alle egenvurderinger."
+                }
+                dt { "tidslinje.csv" }
+                dd {
+                    "Én rad per melding, eldste først, med kolonnene Når, Hva, Hvem og Ref. "
+                    "Hvem er Veileder:<NAV-ident>, Bruker:<identitetsnummer> eller System. "
+                    "Ref viser hvor detaljene står: filnavn og linjen der meldingen starter "
+                    "i JSON-filen, eller raden i CSV-filen."
                 }
             }
             p {

@@ -6,7 +6,7 @@ use std::io::{Cursor, Write};
 use serde::Serialize;
 use zip::{CompressionMethod, ZipWriter, result::ZipError, write::SimpleFileOptions};
 
-use super::csv::CsvFeil;
+use super::{csv::CsvFeil, tidslinje::TidslinjeFeil};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ZipFeil {
@@ -14,6 +14,8 @@ pub enum ZipFeil {
     Json(#[from] serde_json::Error),
     #[error("kunne ikke lage CSV: {0}")]
     Csv(#[from] CsvFeil),
+    #[error("kunne ikke lage tidslinjen: {0}")]
+    Tidslinje(#[from] TidslinjeFeil),
     #[error("kunne ikke lage zip-fil: {0}")]
     Zip(#[from] ZipError),
     #[error("kunne ikke skrive til zip-fil: {0}")]

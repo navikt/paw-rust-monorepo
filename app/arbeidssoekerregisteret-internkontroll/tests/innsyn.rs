@@ -570,9 +570,10 @@ fn innsyn_router_med_pool(
     })))
 }
 
-async fn zip_json_filer(
-    response: axum::response::Response,
-) -> std::collections::BTreeMap<String, Value> {
+/// Alle filene i zip-filen, med navn.
+type Zip = std::collections::BTreeMap<String, Vec<u8>>;
+
+async fn zip_innhold(response: axum::response::Response) -> Zip {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers().get(header::CONTENT_TYPE).unwrap(),
@@ -580,13 +581,33 @@ async fn zip_json_filer(
     );
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let mut arkiv = ZipArchive::new(Cursor::new(bytes)).unwrap();
-    assert_eq!(arkiv.len(), 3);
+    let mut filer = Zip::new();
+    for indeks in 0..arkiv.len() {
+        let mut fil = arkiv.by_index(indeks).unwrap();
+        let mut innhold = Vec::new();
+        fil.read_to_end(&mut innhold).unwrap();
+        filer.insert(fil.name().unwrap().to_string(), innhold);
+    }
+    filer
+}
+
+async fn zip_json_filer(
+    response: axum::response::Response,
+) -> (std::collections::BTreeMap<String, Value>, Zip) {
+    let zip = zip_innhold(response).await;
+    assert_eq!(
+        zip.keys().collect::<Vec<_>>(),
+        [
+            "bekreftelser.json",
+            "hendelser.json",
+            "profileringer.json",
+            "tidslinje.csv"
+        ]
+    );
 
     let mut filer = std::collections::BTreeMap::new();
     for navn in ["hendelser.json", "bekreftelser.json", "profileringer.json"] {
-        let mut fil = arkiv.by_name(navn).unwrap();
-        let mut innhold = String::new();
-        fil.read_to_string(&mut innhold).unwrap();
+        let innhold = std::str::from_utf8(&zip[navn]).unwrap();
         assert!(
             innhold.starts_with("{\n  \"utrekk-info\": {"),
             "{navn} skal starte med utrekk-info"
@@ -606,57 +627,113 @@ async fn zip_json_filer(
                 assert!(innhold.contains(&format!("\"{hendelsestype}\"")));
             }
         }
-        let dokument = serde_json::from_str(&innhold).unwrap();
+        let dokument = serde_json::from_str(innhold).unwrap();
         filer.insert(navn.to_string(), dokument);
     }
-    filer
+    (filer, zip)
 }
 
 /// CSV-filene i zip-filen som (kolonner, rader).
 type CsvFil = (Vec<String>, Vec<Vec<String>>);
 
+fn les_csv(navn: &str, innhold: &[u8]) -> CsvFil {
+    let innhold = innhold
+        .strip_prefix(b"\xEF\xBB\xBF")
+        .unwrap_or_else(|| panic!("{navn} skal starte med BOM"));
+    let mut rader = csv::ReaderBuilder::new()
+        .delimiter(b';')
+        .has_headers(false)
+        .from_reader(innhold)
+        .into_records()
+        .map(|rad| rad.unwrap().iter().map(str::to_string).collect::<Vec<_>>());
+    let kolonner = rader.next().unwrap_or_default();
+    let rader: Vec<_> = rader.collect();
+    for rad in &rader {
+        assert_eq!(rad.len(), kolonner.len(), "{navn}");
+    }
+    (kolonner, rader)
+}
+
 async fn zip_csv_filer(
     response: axum::response::Response,
-) -> std::collections::BTreeMap<String, CsvFil> {
-    assert_eq!(response.status(), StatusCode::OK);
+) -> (std::collections::BTreeMap<String, CsvFil>, Zip) {
+    let zip = zip_innhold(response).await;
     assert_eq!(
-        response.headers().get(header::CONTENT_TYPE).unwrap(),
-        "application/zip"
+        zip.keys().collect::<Vec<_>>(),
+        [
+            "bekreftelser.csv",
+            "egenvurderinger.csv",
+            "hendelser.csv",
+            "profileringer.csv",
+            "tidslinje.csv"
+        ]
     );
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let mut arkiv = ZipArchive::new(Cursor::new(bytes)).unwrap();
-    assert_eq!(arkiv.len(), 4);
+    let filer = zip
+        .iter()
+        .map(|(navn, innhold)| (navn.clone(), les_csv(navn, innhold)))
+        .collect();
+    (filer, zip)
+}
 
-    let mut filer = std::collections::BTreeMap::new();
-    for navn in [
-        "hendelser.csv",
-        "bekreftelser.csv",
-        "profileringer.csv",
-        "egenvurderinger.csv",
-    ] {
-        let mut innhold = Vec::new();
-        arkiv
-            .by_name(navn)
-            .unwrap()
-            .read_to_end(&mut innhold)
-            .unwrap();
-        let innhold = innhold
-            .strip_prefix(b"\xEF\xBB\xBF")
-            .unwrap_or_else(|| panic!("{navn} skal starte med BOM"));
-        let mut rader = csv::ReaderBuilder::new()
-            .delimiter(b';')
-            .has_headers(false)
-            .from_reader(innhold)
-            .into_records()
-            .map(|rad| rad.unwrap().iter().map(str::to_string).collect::<Vec<_>>());
-        let kolonner = rader.next().unwrap_or_default();
-        let rader: Vec<_> = rader.collect();
-        for rad in &rader {
-            assert_eq!(rad.len(), kolonner.len(), "{navn}");
-        }
-        filer.insert(navn.to_string(), (kolonner, rader));
+/// Tidslinjen har én rad per melding, eldste først, og hver Ref peker på en
+/// melding med samme tidspunkt: linjen der meldingen starter i JSON, eller
+/// raden i Excel for CSV.
+fn assert_tidslinje(zip: &Zip, antall_meldinger: usize) {
+    let (kolonner, rader) = les_csv("tidslinje.csv", &zip["tidslinje.csv"]);
+    assert_eq!(kolonner, ["Når", "Hva", "Hvem", "Ref"]);
+    assert_eq!(rader.len(), antall_meldinger);
+    let tidspunkter: Vec<_> = rader
+        .iter()
+        .map(|rad| {
+            time::OffsetDateTime::parse(&rad[0], &time::format_description::well_known::Rfc3339)
+                .unwrap()
+        })
+        .collect();
+    assert!(tidspunkter.is_sorted(), "{rader:?}");
+
+    let mut refs = std::collections::BTreeSet::new();
+    for rad in &rader {
+        assert!(
+            refs.insert(rad[3].clone()),
+            "Ref brukt to ganger: {}",
+            rad[3]
+        );
+        let (fil, nummer) = rad[3].split_once(':').unwrap();
+        let nummer: usize = nummer.parse().unwrap();
+        let melding: Value = if fil.ends_with(".json") {
+            let linjer: Vec<_> = std::str::from_utf8(&zip[fil]).unwrap().lines().collect();
+            let slutt = (nummer - 1..linjer.len())
+                .find(|&i| matches!(linjer[i], "    }" | "    },"))
+                .unwrap();
+            let tekst = linjer[nummer - 1..=slutt].join("\n");
+            serde_json::from_str(tekst.trim_end_matches(',')).unwrap()
+        } else {
+            let (kolonner, rader) = les_csv(fil, &zip[fil]);
+            let rad = &rader[nummer - 2];
+            Value::Object(
+                kolonner
+                    .iter()
+                    .zip(rad)
+                    .map(|(k, v)| (k.replace('.', "/"), json!(v)))
+                    .collect(),
+            )
+        };
+        let tidspunkt = [
+            "/metadata/tidspunkt",
+            "/opplysningerOmArbeidssoeker/metadata/tidspunkt",
+            "/svar/sendtInnAv/tidspunkt",
+            "/sendtInnAv/tidspunkt",
+        ]
+        .iter()
+        .find_map(|sti| {
+            melding
+                .pointer(sti)
+                .or_else(|| melding.get(&sti[1..]))
+                .filter(|v| !v.as_str().is_some_and(str::is_empty))
+        })
+        .unwrap_or_else(|| panic!("fant ikke tidspunkt for {}", rad[3]));
+        assert_eq!(tidspunkt, &json!(rad[0]), "{}", rad[3]);
     }
-    filer
 }
 
 /// Alle enkeltverdier i en melding som tekst, uten `null` og tom tekst.
@@ -757,7 +834,7 @@ async fn http_innsyn_validerer_sporingslogg_og_lager_nedlastinger() {
         .to_str()
         .unwrap();
     assert!(!disposition.contains(B));
-    let filer = zip_json_filer(response).await;
+    let (filer, _) = zip_json_filer(response).await;
     assert_eq!(
         filer["hendelser.json"]["utrekk-info"]["uttrekk"],
         json!("hendelser")
@@ -1124,7 +1201,18 @@ async fn kafka_henting_kontrollerer_profilering_og_lager_zip_uttrekk() {
     let router = innsyn_router(&app, sporingslogg.clone(), kafka_config);
     let response = post(&router, "/stats/innsyn/uttrekk", B).await;
     assert_innsyn_filename(&response);
-    let filer = zip_json_filer(response).await;
+    let (filer, json_zip) = zip_json_filer(response).await;
+    let antall_meldinger = ["hendelseslogg", "bekreftelser"]
+        .iter()
+        .zip(["hendelser.json", "bekreftelser.json"])
+        .chain([
+            (&"profileringer", "profileringer.json"),
+            (&"egenvurderinger", "profileringer.json"),
+        ])
+        .map(|(liste, fil)| filer[fil][*liste].as_array().unwrap().len())
+        .sum();
+    assert!(antall_meldinger >= 3);
+    assert_tidslinje(&json_zip, antall_meldinger);
     assert_eq!(
         filer["profileringer.json"]["profileringer"][0]["periodeId"],
         json!(b_periode)
@@ -1145,7 +1233,8 @@ async fn kafka_henting_kontrollerer_profilering_og_lager_zip_uttrekk() {
     )
     .await;
     assert_innsyn_filename(&response);
-    let csv = zip_csv_filer(response).await;
+    let (csv, csv_zip) = zip_csv_filer(response).await;
+    assert_tidslinje(&csv_zip, antall_meldinger);
     for (csv_navn, json_navn, liste) in [
         ("hendelser.csv", "hendelser.json", "hendelseslogg"),
         ("bekreftelser.csv", "bekreftelser.json", "bekreftelser"),

@@ -71,10 +71,7 @@ pub fn til_csv(meldinger: &[Value]) -> Result<Vec<u8>, CsvFeil> {
         }
     }
 
-    let mut skriver = WriterBuilder::new()
-        .delimiter(b';')
-        .terminator(Terminator::CRLF)
-        .from_writer(BOM.to_vec());
+    let mut skriver = skriver();
     if !kolonner.is_empty() {
         skriver.write_record(kolonner.iter().map(|kolonne| vern_mot_formel(kolonne)))?;
     }
@@ -85,6 +82,31 @@ pub fn til_csv(meldinger: &[Value]) -> Result<Vec<u8>, CsvFeil> {
         }
         skriver.write_record(&celler)?;
     }
+    ferdig(skriver)
+}
+
+/// En tabell med faste kolonner, med de samme reglene som [`til_csv`]:
+/// semikolon, BOM og vern mot formler.
+pub fn tabell<const N: usize>(
+    kolonner: [&str; N],
+    rader: &[[String; N]],
+) -> Result<Vec<u8>, CsvFeil> {
+    let mut skriver = skriver();
+    skriver.write_record(kolonner.map(vern_mot_formel))?;
+    for rad in rader {
+        skriver.write_record(rad.iter().map(|celle| vern_mot_formel(celle)))?;
+    }
+    ferdig(skriver)
+}
+
+fn skriver() -> csv::Writer<Vec<u8>> {
+    WriterBuilder::new()
+        .delimiter(b';')
+        .terminator(Terminator::CRLF)
+        .from_writer(BOM.to_vec())
+}
+
+fn ferdig(skriver: csv::Writer<Vec<u8>>) -> Result<Vec<u8>, CsvFeil> {
     skriver
         .into_inner()
         .map_err(|feil| CsvFeil::Skriving(feil.into_error().into()))
@@ -251,6 +273,20 @@ mod tests {
             tekst(&bytes),
             "a;b;c;d;e;f;g\r\n\"'=HYPERLINK(\"\"x\"\")\";'+1;'-1;'@SUM(A1);'\tx;vanlig;-5\r\n"
         );
+    }
+
+    #[test]
+    fn tabell_har_faste_kolonner_og_vern_mot_formler() {
+        let bytes = tabell(
+            ["Når", "Hva"],
+            &[
+                ["t1".to_string(), "=1+1".to_string()],
+                ["t2".to_string(), "x;y".to_string()],
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(tekst(&bytes), "Når;Hva\r\nt1;'=1+1\r\nt2;\"x;y\"\r\n");
     }
 
     #[test]

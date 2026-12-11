@@ -206,7 +206,10 @@ async fn last_ned(
     };
 
     // 5. Zip-fil
-    let innhold = match lag_zip(&uttrekk, skjema.format) {
+    let innhold = match uttrekk
+        .zip_filer(skjema.format)
+        .and_then(|filer| zip::pakk_filer(&filer))
+    {
         Ok(innhold) => innhold,
         Err(feil) => {
             tracing::error!(nav_ident, %feil, "Kunne ikke lage zip-fil for innsyn");
@@ -229,13 +232,6 @@ async fn last_ned(
         innhold,
     )
         .into_response()
-}
-
-fn lag_zip(uttrekk: &Uttrekk, format: Format) -> Result<Vec<u8>, zip::ZipFeil> {
-    match format {
-        Format::Json => zip::pakk(&uttrekk.filer()),
-        Format::Csv => zip::pakk_filer(&uttrekk.csv_filer()?),
-    }
 }
 
 async fn hent(
