@@ -21,7 +21,7 @@ paths:
     post:
       tags:
         - kartlegging
-      operationId: finn_kartlegging
+      operationId: post_kartlegging_v1
       security:
         - BearerAuth: []
       requestBody:
@@ -65,7 +65,7 @@ paths:
     post:
       tags:
         - arbeidsledighet
-      operationId: finn_arbeidsledighet
+      operationId: post_arbeidsledighet_v1
       security:
         - BearerAuth: []
       requestBody:
@@ -105,11 +105,55 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v2/arbeidsledighet:
+    post:
+      tags:
+        - arbeidsledighet
+      operationId: post_arbeidsledighet_v2
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+        required: true
+      responses:
+        '200':
+          description: Oversikt over arbeidsledighet for gitt query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArbeidsledighetV2Response'
+        '400':
+          description: Ugyldig forespørsel
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Manglende eller ugyldig token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '413':
+          description: For stor equest body
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Intern feil
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/statistics:
     get:
       tags:
         - statistics
-      operationId: finn_statistics
+      operationId: get_statistics_v1
       responses:
         '200':
           description: Statistikk over registrerte arbeidssøkere
@@ -126,7 +170,7 @@ paths:
     post:
       tags:
         - statistics
-      operationId: finn_statistics
+      operationId: post_statistics_v1
       requestBody:
         content:
           application/json:
@@ -277,6 +321,18 @@ components:
             $ref: '#/components/schemas/ArbeidssoekerKompakt'
         paging:
           $ref: '#/components/schemas/PagingResponse'
+    ArbeidsledighetV2Response:
+      type: object
+      required:
+        - arbeidssoekere
+        - paging
+      properties:
+        arbeidssoekere:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArbeidssoekerV2'
+        paging:
+          $ref: '#/components/schemas/PagingResponse'
     PagingResponse:
       type: object
       required:
@@ -360,6 +416,70 @@ components:
             kontorType: "ARBEIDSOPPFOLGING"
           }
         ]
+    ArbeidssoekerV2:
+      type: object
+      required:
+        - id
+        - aktorId
+        - identitetsnummer
+        - kontortilknytninger
+      properties:
+        id:
+          type: integer
+          format: int64
+        aktorId:
+          type: string
+        identitetsnummer:
+          type: string
+        fornavn:
+          type: string
+        mellomnavn:
+          type: string
+        etternavn:
+          type: string
+        egenvurdering:
+          $ref: '#/components/schemas/ProfilertTil'
+        ledighet:
+          $ref: '#/components/schemas/Ledighet'
+        siste_relevante_tiltak:
+          $ref: '#/components/schemas/Tiltak'
+        bekreftelseloesninger:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bekreftelsesloesning'
+        kontortilknytninger:
+          type: array
+          items:
+            $ref: '#/components/schemas/Kontortilknytning'
+      example:
+        id: 1337
+        aktorId: "101701234500"
+        identitetsnummer: "01017012345"
+        fornavn: "Kari"
+        etternavn: "Nordmann"
+        egenvurderting: "ANTATT_GODE_MULIGHETER"
+        ledighet:
+          periodeStartet: "2021-01-01T12:00:00.000Z"
+          aktivPeriodeStartet: "2021-01-01T12:00:00.000Z"
+          ikkeJobbetSiden: "2021-01-01"
+          heltLedigSiden: "2021-01-01"
+          sisteBekreftelseLevert: "2021-01-15T13:37:00.000Z"
+        sisteRelevanteTiltak:
+          tittel: "Team Tiltak Avtale"
+          type: "AVKLARING"
+          status: "PAAGAAENDE"
+          opphav: "TEAM_TILTAK"
+          startDato: "2026-01-01"
+        bekreftelseloesninger: [
+           "ARBEIDSSOEKERREGISTERET"
+        ]
+        kontortilknytninger: [
+          {
+            kontorId: "1337",
+            kontorNavn: "NAV Bouvetøya",
+            kontorType: "ARBEIDSOPPFOLGING"
+          }
+        ]
     ArbeidssoekerKompakt:
       type: object
       required:
@@ -404,6 +524,30 @@ components:
             kontorType: "ARBEIDSOPPFOLGING"
           }
         ]
+    Ledighet:
+      type: object
+      properties:
+        periodeStartet:
+          type: string
+          format: date-time
+        aktivPeriodeStartet:
+          type: string
+          format: date-time
+        ikkeJobbetSiden:
+          type: string
+          format: date
+        heltLedigSiden:
+          type: string
+          format: date
+        sisteBekreftelseLevert:
+          type: string
+          format: date-time
+      example:
+        periodeStartet: "2021-01-01T12:00:00.000Z"
+        aktivPeriodeStartet: "2021-01-01T12:00:00.000Z"
+        ikkeJobbetSiden: "2021-01-01"
+        heltLedigSiden: "2021-01-01"
+        sisteBekreftelseLevert: "2021-01-15T13:37:00.000Z"
     Ledighetsperiode:
       type: object
       required:
@@ -599,6 +743,34 @@ components:
         harJobbet: false
         vilFortsette: true
         bekreftelsesloesning: "ARBEIDSSOEKERREGISTERET"
+    Tiltak:
+      type: object
+      required:
+        - tittel
+        - type
+        - status
+        - opphav
+      properties:
+        tittel:
+          type: string
+        type:
+          type: string
+        status:
+          $ref: '#/components/schemas/TiltakStatus'
+        opphav:
+          $ref: '#/components/schemas/TiltakOpphav'
+        startDato:
+          type: string
+          format: date
+        sluttDato:
+          type: string
+          format: date
+      example:
+        tittel: "Team Tiltak Avtale"
+        type: "AVKLARING"
+        status: "PAAGAAENDE"
+        opphav: "TEAM_TILTAK"
+        startDato: "2026-01-01"
     Kontortilknytning:
       type: object
       required:
@@ -651,6 +823,17 @@ components:
         - ARBEIDSSOEKERREGISTERET
         - DAGPENGER
         - FRISKMELDT_TIL_ARBEIDSFORMIDLING
+    TiltakStatus:
+      type: string
+      enum:
+        - PAAGAAENDE
+        - FULLFOERT
+    TiltakOpphav:
+      type: string
+      enum:
+        - ARENA
+        - TEAM_KOMET
+        - TEAM_TILTAK
     KontorType:
       type: string
       enum:

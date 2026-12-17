@@ -97,7 +97,7 @@ pub fn create_dummy_team_komet_deltakelse(
         opprettet_tidspunkt: OffsetDateTime::now_utc() - Duration::days(30),
         oppdatert_tidspunkt: OffsetDateTime::now_utc() - Duration::days(30),
         id: tiltak_id,
-        tittel: "Arena Tiltak".to_string(),
+        tittel: "Team Komet Tiltak".to_string(),
         status,
         tiltakstype: TeamKometTiltakstype {
             tiltakskode: TeamKometTiltakskode::ArbeidsforberedendeTrening,

@@ -47,6 +47,7 @@ mod tests {
     use crate::api::v1::arbeidsledighet::API_V1_ARBEIDSLEDIGHET_PATH;
     use crate::api::v1::kartlegging::API_V1_KARTLEGGING_PATH;
     use crate::api::v1::statistics::API_V1_STATISTICS_PATH;
+    use crate::api::v2::arbeidsledighet::API_V2_ARBEIDSLEDIGHET_PATH;
     use crate::model::dto::arbeidssoeker::{Arbeidssoeker, ArbeidssoekerKompakt};
     use crate::model::dto::bekreftelse::{Bekreftelse, Bekreftelsesloesning};
     use crate::model::dto::egenvurdering::Egenvurdering;
@@ -109,6 +110,7 @@ mod tests {
         let registered = [
             API_V1_KARTLEGGING_PATH,
             API_V1_ARBEIDSLEDIGHET_PATH,
+            API_V2_ARBEIDSLEDIGHET_PATH,
             API_V1_STATISTICS_PATH,
         ];
 

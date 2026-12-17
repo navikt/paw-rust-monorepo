@@ -1,9 +1,9 @@
 use crate::model::dto::bekreftelse::Bekreftelsesloesning;
 use crate::model::dto::kontortilknytning::Kontortilknytning;
+use crate::model::dto::ledighet_v2::LedighetV2;
 use crate::model::dto::profilering::ProfilertTil;
 use crate::model::dto::tiltak::Tiltak;
 use serde::Serialize;
-use time::{Date, OffsetDateTime};
 
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Serialize)]
@@ -15,18 +15,9 @@ pub struct ArbeidssoekerV2 {
     pub fornavn: Option<String>,
     pub mellomnavn: Option<String>,
     pub etternavn: Option<String>,
-    #[serde(default, with = "::types::time::optional_utc")]
-    pub periode_startet: Option<OffsetDateTime>,
-    #[serde(default, with = "::types::time::optional_utc")]
-    pub aktiv_periode_startet: Option<OffsetDateTime>,
-    #[serde(default, with = "::types::time::optional_utc")]
-    pub siste_bekreftelse_levert: Option<OffsetDateTime>,
-    #[serde(default, with = "::types::time::optional_date")]
-    pub ikke_jobbet_siden: Option<Date>,
-    #[serde(default, with = "::types::time::optional_date")]
-    pub helt_ledig_siden: Option<Date>,
-    pub egenvurdert_til: Option<ProfilertTil>,
-    pub bekreftelse_paa_vegne_av: Vec<Bekreftelsesloesning>,
+    pub egenvurdering: Option<ProfilertTil>,
+    pub ledighet: Option<LedighetV2>,
     pub siste_relevante_tiltak: Option<Tiltak>,
+    pub bekreftelseloesninger: Vec<Bekreftelsesloesning>,
     pub kontortilknytninger: Vec<Kontortilknytning>,
 }

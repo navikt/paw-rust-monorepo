@@ -2,6 +2,7 @@ use kartlegging_api::logic::query::arbeidsledighet_v2_query::{
     finn_for_identitetsnummer_query_request, finn_for_kontortilknytning_query_request,
 };
 use kartlegging_api::model::dto::arbeidssoeker_v2::ArbeidssoekerV2;
+use kartlegging_api::model::dto::ledighet_v2::LedighetV2;
 use kartlegging_api::model::dto::request::{
     IdentitetsnummerQueryRequest, TilknyttetKontorQueryRequest,
 };
@@ -186,7 +187,16 @@ async fn identitetsnummer_gir_kun_egne_data_og_nyeste_tiltak() {
     let as1 = &arbeidssoekere[0];
     assert_eq!(as1.id, 1);
     assert_eq!(as1.aktor_id, aktor_id(1));
-    assert_eq!(as1.aktiv_periode_startet, Some(start));
+    assert_eq!(
+        as1.ledighet,
+        Some(LedighetV2 {
+            periode_startet: Some(start),
+            aktiv_periode_startet: Some(start),
+            ikke_jobbet_siden: Some(start.date()),
+            helt_ledig_siden: Some(OffsetDateTime::now_utc().date()),
+            siste_bekreftelse_levert: None
+        })
+    );
     assert_eq!(as1.kontortilknytninger.len(), 1);
     assert_eq!(as1.kontortilknytninger[0].kontor_id, KONTOR_OSLO);
     assert_eq!(siste_tiltak_tittel(as1), Some("as1-nyest"));

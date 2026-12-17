@@ -8,6 +8,7 @@ use crate::model::dao::{
 };
 use crate::model::dto::arbeidssoeker_v2::ArbeidssoekerV2;
 use crate::model::dto::kontortilknytning::{KontorType, Kontortilknytning};
+use crate::model::dto::ledighet_v2::LedighetV2;
 use crate::model::dto::ledighetsperiode::LedighetsperiodeKompakt;
 use crate::model::dto::request::{
     IdentitetsnummerQueryRequest, PagingRequest, TilknyttetKontorQueryRequest,
@@ -155,20 +156,14 @@ fn map_row(
     tiltak_rows: &Vec<TiltakRow>,
 ) -> ArbeidssoekerV2 {
     let ledighetsperiode = find_ledighetsperiode(arbeidssoeker_row, ledighetsperiode_rows);
-    let ikke_jobbet_siden = ledighetsperiode
-        .as_ref()
-        .and_then(|l| l.ledig_siden.clone())
-        .map(|i| i.date());
     let siste_relevante_tiltak = find_siste_relevante_tiltak(arbeidssoeker_row, tiltak_rows);
-    let aktiv_periode_startet = ledighetsperiode.as_ref().map(|l| l.periode_startet.clone());
-    let siste_bekreftelse_levert = ledighetsperiode
+    let ledighet = ledighetsperiode
         .as_ref()
-        .and_then(|l| finn_siste_bekreftelse_tidspunkt(&l.periode_id, bekreftelse_rows));
-    let helt_ledig_siden = kalkuler_helt_ledig_siden(&ikke_jobbet_siden, &siste_relevante_tiltak);
-    let egenvurdert_til = ledighetsperiode
+        .map(|l| utled_ledighet(l, bekreftelse_rows, &siste_relevante_tiltak));
+    let egenvurdering = ledighetsperiode
         .as_ref()
         .and_then(|l| l.egenvurdert_til.clone());
-    let bekreftelse_paa_vegne_av = ledighetsperiode
+    let bekreftelseloesninger = ledighetsperiode
         .as_ref()
         .map_or_default(|l| l.bekreftelse_paa_vegne_av.iter().cloned().collect());
     let kontortilknytninger = find_kontortilknytninger(arbeidssoeker_row, kontortilknytning_rows);
@@ -179,15 +174,35 @@ fn map_row(
         fornavn: arbeidssoeker_row.fornavn.clone(),
         mellomnavn: arbeidssoeker_row.mellomnavn.clone(),
         etternavn: arbeidssoeker_row.etternavn.clone(),
-        periode_startet: None, // TODO Fyll inn med ekte data
-        aktiv_periode_startet,
-        siste_bekreftelse_levert,
+        egenvurdering,
+        ledighet,
+        siste_relevante_tiltak,
+        bekreftelseloesninger,
+        kontortilknytninger,
+    }
+}
+
+fn utled_ledighet(
+    ledighetsperiode: &LedighetsperiodeKompakt,
+    bekreftelse_rows: &Vec<BekreftelseRow>,
+    siste_relevante_tiltak: &Option<Tiltak>,
+) -> LedighetV2 {
+    let periode_id = &ledighetsperiode.periode_id;
+    let periode_startet = ledighetsperiode.periode_startet.clone(); // TODO: Fix
+    let aktiv_periode_startet = ledighetsperiode.periode_startet.clone();
+    let ikke_jobbet_siden = ledighetsperiode.ledig_siden.map(OffsetDateTime::date);
+    let siste_bekreftelse_levert = finn_siste_bekreftelse_tidspunkt(periode_id, bekreftelse_rows);
+    let helt_ledig_siden = kalkuler_helt_ledig_siden(
+        &periode_startet,
+        &ikke_jobbet_siden,
+        &siste_relevante_tiltak,
+    );
+    LedighetV2 {
+        periode_startet: Some(periode_startet), // TODO: Skal ikke være optional
+        aktiv_periode_startet: Some(aktiv_periode_startet), // TODO: Skal ikke være optional
         ikke_jobbet_siden,
         helt_ledig_siden,
-        egenvurdert_til,
-        bekreftelse_paa_vegne_av,
-        siste_relevante_tiltak,
-        kontortilknytninger,
+        siste_bekreftelse_levert,
     }
 }
 
@@ -237,7 +252,7 @@ fn find_siste_relevante_tiltak(
         .iter()
         .filter(|&row| row.arbeidssoeker_id == arbeidssoeker_row.id)
         .map(|row| row.into())
-        .collect();
+        .collect(); // TODO: Filtrere vekk ikke relevante statuser
     tiltak.sort_by(|r1, r2| match (r1.start_dato, r2.start_dato) {
         (Some(d1), Some(d2)) => d1.cmp(&d2),  // Nyeste dato sist
         (Some(_), None) => Ordering::Greater, // Dato kommer etter None
@@ -248,33 +263,49 @@ fn find_siste_relevante_tiltak(
 }
 
 fn kalkuler_helt_ledig_siden(
-    ikke_jobbet_siden: &Option<Date>,
-    tiltak: &Option<Tiltak>,
+    periode_startet: &OffsetDateTime,
+    optional_ikke_jobbet_siden: &Option<Date>,
+    optional_tiltak: &Option<Tiltak>,
 ) -> Option<Date> {
-    match (ikke_jobbet_siden, tiltak) {
+    match (optional_ikke_jobbet_siden, optional_tiltak) {
         (None, None) => {
             // Ingen satt
             None
         }
-        (Some(i), None) => {
+        (Some(ikke_jobbet_siden), None) => {
             // Kun arbeidssøker
-            Some(i.clone())
+            Some(ikke_jobbet_siden.clone())
         }
-        (None, Some(t)) => match t.start_dato {
+        (None, Some(tiltak)) => match tiltak.start_dato {
             // Kun tiltak
-            Some(_) => match t.slutt_dato {
-                Some(slutt) => Some(slutt),
+            Some(_) => match tiltak.slutt_dato {
+                Some(tiltak_slutt) => {
+                    if tiltak_slutt < periode_startet.date() {
+                        None
+                    } else {
+                        Some(tiltak_slutt)
+                    }
+                }
                 None => Some(OffsetDateTime::now_utc().date()), // TODO Skal sette til None om ingen info om ledighet?
             },
-            None => None,
+            None => None, // Tiltak har ingen start-dato
         },
-        (Some(i), Some(t)) => match t.start_dato {
+        (Some(ikke_jobbet_siden), Some(tiltak)) => match tiltak.start_dato {
             // Er arbeidssøker med tiltak
-            Some(_) => match t.slutt_dato {
-                Some(slutt) => Some(slutt),
+            Some(_) => match tiltak.slutt_dato {
+                Some(tiltak_slutt) => {
+                    let ikke_jobbet_siden = ikke_jobbet_siden.clone();
+                    if tiltak_slutt < periode_startet.date() {
+                        Some(ikke_jobbet_siden)
+                    } else if tiltak_slutt < ikke_jobbet_siden {
+                        Some(ikke_jobbet_siden)
+                    } else {
+                        Some(tiltak_slutt)
+                    }
+                }
                 None => Some(OffsetDateTime::now_utc().date()),
             },
-            None => Some(i.clone()), // Tiltak har ingen start-dato
+            None => Some(ikke_jobbet_siden.clone()), // Tiltak har ingen start-dato
         },
     }
 }
@@ -298,7 +329,12 @@ mod tests {
         )
     }
 
-    fn tiltak_row(arbeidssoeker_id: i64, tittel: &str, start_dato: Option<Date>) -> TiltakRow {
+    fn tiltak_row(
+        arbeidssoeker_id: i64,
+        tittel: &str,
+        start_dato: Option<Date>,
+        slutt_dato: Option<Date>,
+    ) -> TiltakRow {
         TiltakRow {
             id: Uuid::new_v4(),
             arbeidssoeker_id,
@@ -308,7 +344,7 @@ mod tests {
             status: ArenaStatus::Gjennomfores.as_ref().to_string(),
             opphav: "ARENA".to_string(),
             start_dato,
-            slutt_dato: None,
+            slutt_dato,
             opprettet_tidspunkt: OffsetDateTime::now_utc(),
             oppdatert_tidspunkt: OffsetDateTime::now_utc(),
         }
@@ -348,9 +384,19 @@ mod tests {
     fn siste_relevante_tiltak_er_nyeste_start_dato_ved_stigende_input() {
         let arbeidssoeker = arbeidssoeker_row(1);
         let rows = vec![
-            tiltak_row(1, "eldst", Some(date!(2024 - 01 - 01))),
-            tiltak_row(1, "midten", Some(date!(2025 - 01 - 01))),
-            tiltak_row(1, "nyest", Some(date!(2026 - 01 - 01))),
+            tiltak_row(
+                1,
+                "eldst",
+                Some(date!(2024 - 01 - 01)),
+                Some(date!(2024 - 05 - 31)),
+            ),
+            tiltak_row(
+                1,
+                "midten",
+                Some(date!(2025 - 01 - 01)),
+                Some(date!(2025 - 05 - 31)),
+            ),
+            tiltak_row(1, "nyest", Some(date!(2026 - 01 - 01)), None),
         ];
 
         let tiltak = find_siste_relevante_tiltak(&arbeidssoeker, &rows).unwrap();
@@ -363,9 +409,19 @@ mod tests {
     fn siste_relevante_tiltak_er_nyeste_start_dato_ved_synkende_input() {
         let arbeidssoeker = arbeidssoeker_row(1);
         let rows = vec![
-            tiltak_row(1, "nyest", Some(date!(2026 - 01 - 01))),
-            tiltak_row(1, "midten", Some(date!(2025 - 01 - 01))),
-            tiltak_row(1, "eldst", Some(date!(2024 - 01 - 01))),
+            tiltak_row(1, "nyest", Some(date!(2026 - 01 - 01)), None),
+            tiltak_row(
+                1,
+                "midten",
+                Some(date!(2025 - 01 - 01)),
+                Some(date!(2025 - 05 - 31)),
+            ),
+            tiltak_row(
+                1,
+                "eldst",
+                Some(date!(2024 - 01 - 01)),
+                Some(date!(2024 - 05 - 31)),
+            ),
         ];
 
         let tiltak = find_siste_relevante_tiltak(&arbeidssoeker, &rows).unwrap();
@@ -377,9 +433,9 @@ mod tests {
     fn siste_relevante_tiltak_foretrekker_tiltak_med_start_dato() {
         let arbeidssoeker = arbeidssoeker_row(1);
         let rows = vec![
-            tiltak_row(1, "uten-dato-1", None),
-            tiltak_row(1, "med-dato", Some(date!(2020 - 01 - 01))),
-            tiltak_row(1, "uten-dato-2", None),
+            tiltak_row(1, "uten-dato-1", None, None),
+            tiltak_row(1, "med-dato", Some(date!(2020 - 01 - 01)), None),
+            tiltak_row(1, "uten-dato-2", None, None),
         ];
 
         let tiltak = find_siste_relevante_tiltak(&arbeidssoeker, &rows).unwrap();
@@ -390,7 +446,10 @@ mod tests {
     #[test]
     fn siste_relevante_tiltak_returnerer_tiltak_naar_ingen_har_start_dato() {
         let arbeidssoeker = arbeidssoeker_row(1);
-        let rows = vec![tiltak_row(1, "a", None), tiltak_row(1, "b", None)];
+        let rows = vec![
+            tiltak_row(1, "a", None, None),
+            tiltak_row(1, "b", None, None),
+        ];
 
         let tiltak = find_siste_relevante_tiltak(&arbeidssoeker, &rows).unwrap();
 
@@ -401,8 +460,8 @@ mod tests {
     fn siste_relevante_tiltak_filtrerer_paa_arbeidssoeker_id() {
         let arbeidssoeker = arbeidssoeker_row(1);
         let rows = vec![
-            tiltak_row(1, "eget", Some(date!(2024 - 01 - 01))),
-            tiltak_row(2, "annens-nyere", Some(date!(2026 - 01 - 01))),
+            tiltak_row(1, "eget", Some(date!(2024 - 01 - 01)), None),
+            tiltak_row(2, "annens-nyere", Some(date!(2026 - 01 - 01)), None),
         ];
 
         let tiltak = find_siste_relevante_tiltak(&arbeidssoeker, &rows).unwrap();
@@ -413,7 +472,7 @@ mod tests {
     #[test]
     fn siste_relevante_tiltak_er_none_uten_egne_tiltak() {
         let arbeidssoeker = arbeidssoeker_row(1);
-        let rows = vec![tiltak_row(2, "annens", Some(date!(2026 - 01 - 01)))];
+        let rows = vec![tiltak_row(2, "annens", Some(date!(2026 - 01 - 01)), None)];
 
         assert!(find_siste_relevante_tiltak(&arbeidssoeker, &rows).is_none());
         assert!(find_siste_relevante_tiltak(&arbeidssoeker, &vec![]).is_none());
@@ -442,7 +501,7 @@ mod tests {
         let arbeidssoeker = arbeidssoeker_row(1);
         let egen_start = datetime!(2025-06-01 12:00 UTC);
         let rows = vec![
-            ledighetsperiode_row(2, Uuid::new_v4(),  datetime!(2026-01-01 12:00 UTC)),
+            ledighetsperiode_row(2, Uuid::new_v4(), datetime!(2026-01-01 12:00 UTC)),
             ledighetsperiode_row(1, Uuid::new_v4(), egen_start),
         ];
 
@@ -475,26 +534,75 @@ mod tests {
             kontortilknytning_row("1001010190002", "0402"),
         ];
         let tiltak = vec![
-            tiltak_row(1, "as1-gammel", Some(date!(2024 - 01 - 01))),
-            tiltak_row(2, "as2-nyest", Some(date!(2026 - 01 - 01))),
-            tiltak_row(1, "as1-nyest", Some(date!(2025 - 01 - 01))),
-            tiltak_row(2, "as2-gammel", Some(date!(2023 - 01 - 01))),
+            tiltak_row(
+                1,
+                "as1-gammel",
+                Some(date!(2024 - 01 - 01)),
+                Some(date!(2024 - 05 - 31)),
+            ),
+            tiltak_row(
+                2,
+                "as2-nyest",
+                Some(date!(2026 - 01 - 01)),
+                Some(date!(2026 - 05 - 31)),
+            ),
+            tiltak_row(
+                1,
+                "as1-nyest",
+                Some(date!(2025 - 01 - 01)),
+                Some(date!(2025 - 05 - 31)),
+            ),
+            tiltak_row(
+                2,
+                "as2-gammel",
+                Some(date!(2023 - 01 - 01)),
+                Some(date!(2023 - 05 - 31)),
+            ),
         ];
 
-        let v1 = map_row(&as1, &ledighetsperioder, &vec![], &kontortilknytninger, &tiltak);
-        let v2 = map_row(&as2, &ledighetsperioder, &vec![], &kontortilknytninger, &tiltak);
+        let v1 = map_row(
+            &as1,
+            &ledighetsperioder,
+            &vec![],
+            &kontortilknytninger,
+            &tiltak,
+        );
+        let v2 = map_row(
+            &as2,
+            &ledighetsperioder,
+            &vec![],
+            &kontortilknytninger,
+            &tiltak,
+        );
 
         assert_eq!(v1.id, 1);
         assert_eq!(v1.aktor_id, "1001010190001");
-        assert_eq!(v1.aktiv_periode_startet, Some(start1));
-        assert_eq!(v1.ikke_jobbet_siden, Some(start1.date()));
+        assert_eq!(
+            v1.ledighet,
+            Some(LedighetV2 {
+                periode_startet: Some(start1),
+                aktiv_periode_startet: Some(start1),
+                ikke_jobbet_siden: Some(start1.date()),
+                helt_ledig_siden: Some(date!(2025 - 05 - 31)),
+                siste_bekreftelse_levert: None,
+            })
+        );
         assert_eq!(v1.kontortilknytninger.len(), 1);
         assert_eq!(v1.kontortilknytninger[0].kontor_id, "0301");
         assert_eq!(v1.siste_relevante_tiltak.unwrap().tittel, "as1-nyest");
 
         assert_eq!(v2.id, 2);
         assert_eq!(v2.aktor_id, "1001010190002");
-        assert_eq!(v2.aktiv_periode_startet, Some(start2));
+        assert_eq!(
+            v2.ledighet,
+            Some(LedighetV2 {
+                periode_startet: Some(start2),
+                aktiv_periode_startet: Some(start2),
+                ikke_jobbet_siden: Some(start2.date()),
+                helt_ledig_siden: Some(date!(2026 - 05 - 31)),
+                siste_bekreftelse_levert: None,
+            })
+        );
         assert_eq!(v2.kontortilknytninger.len(), 1);
         assert_eq!(v2.kontortilknytninger[0].kontor_id, "0402");
         assert_eq!(v2.siste_relevante_tiltak.unwrap().tittel, "as2-nyest");
