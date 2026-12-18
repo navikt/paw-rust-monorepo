@@ -27,6 +27,7 @@ impl<S: Send + Sync> FromRequestParts<S> for SharedQueryRequest {
     }
 }
 
+#[allow(clippy::result_large_err)]
 pub(crate) fn shared_query_request(parts: &Parts) -> Result<Arc<QueryRequest>, ProblemDetails> {
     parts
         .extensions
@@ -70,6 +71,7 @@ fn query_request_middleware_boxed(
     Box::pin(parse_query_request(request, next))
 }
 
+#[allow(clippy::result_large_err)]
 async fn parse_query_request(request: Request, next: Next) -> Result<Response, ProblemDetails> {
     let (parts, body) = request.into_parts();
     // Json consumes its request; retain the original parts for downstream middleware.

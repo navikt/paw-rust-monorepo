@@ -35,6 +35,7 @@ fn oauth2_middleware_boxed(
     Box::pin(oauth2_middleware(state, request, next))
 }
 
+#[allow(clippy::result_large_err)]
 #[tracing::instrument(skip_all, fields(path = %request.uri().path()))]
 pub async fn oauth2_middleware(
     State(state): State<Arc<AuthState>>,

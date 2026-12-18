@@ -10,12 +10,9 @@ use crate::model::dto::arbeidssoeker_v2::ArbeidssoekerV2;
 use crate::model::dto::kontortilknytning::{KontorType, Kontortilknytning};
 use crate::model::dto::ledighet_v2::LedighetV2;
 use crate::model::dto::ledighetsperiode::LedighetsperiodeKompakt;
-use crate::model::dto::request::{
-    IdentitetsnummerQueryRequest, PagingRequest, TilknyttetKontorQueryRequest,
-};
+use crate::model::dto::request::{IdentitetsnummerQueryRequest, TilknyttetKontorQueryRequest};
 use crate::model::dto::response_v2::ArbeidsledighetV2Response;
 use crate::model::dto::tiltak::{Tiltak, TiltakStatus};
-use crate::model::sort::SortOrder;
 use sqlx::{Postgres, Transaction};
 use std::cmp::Ordering;
 use time::{Date, OffsetDateTime};
@@ -27,11 +24,7 @@ pub async fn finn_for_identitetsnummer_query_request(
     request: &IdentitetsnummerQueryRequest,
 ) -> anyhow::Result<ArbeidsledighetV2Response> {
     let identitetsnummer = &request.identitetsnummer;
-    let paging = request.paging.clone().unwrap_or_else(|| PagingRequest {
-        page: 1,
-        page_size: 1000,
-        sort_order: SortOrder::Ascending,
-    });
+    let paging = request.paging.clone().unwrap_or_default();
     tracing::info!(
         "Finner arbeidssøkere for identitetsnummer, offset {}, limit {}, sort_order {}",
         paging.offset(),
@@ -39,7 +32,7 @@ pub async fn finn_for_identitetsnummer_query_request(
         paging.sort_order.to_string()
     );
     let arbeidssoeker_rows =
-        arbeidssoeker::select_by_identitetsnummer(tx, &identitetsnummer).await?;
+        arbeidssoeker::select_by_identitetsnummer(tx, identitetsnummer).await?;
     let arbeidssoekere = map_rows(tx, &arbeidssoeker_rows).await?;
     let hit_size = arbeidssoekere.len() as i32;
     let total_count = arbeidssoeker_rows.len() as i64;
@@ -67,15 +60,11 @@ pub async fn finn_for_kontortilknytning_query_request(
         .iter()
         .map(|kt| kt.as_ref().to_string())
         .collect::<Vec<String>>();
-    let paging = request.paging.clone().unwrap_or_else(|| PagingRequest {
-        page: 1,
-        page_size: 1000,
-        sort_order: SortOrder::Ascending,
-    });
+    let paging = request.paging.clone().unwrap_or_default();
 
     let total_count = arbeidssoeker::count_by_kontortilknytning(
         tx,
-        &kontor_id,
+        kontor_id,
         &kontor_typer,
         &request.ledig_siden,
     )
@@ -94,7 +83,7 @@ pub async fn finn_for_kontortilknytning_query_request(
     );
     let arbeidssoeker_rows = arbeidssoeker::select_by_kontortilknytning(
         tx,
-        &kontor_id,
+        kontor_id,
         &kontor_typer,
         &request.ledig_siden,
         paging.offset(),
@@ -112,7 +101,7 @@ pub async fn finn_for_kontortilknytning_query_request(
 
 async fn map_rows(
     tx: &mut Transaction<'_, Postgres>,
-    arbeidssoeker_rows: &Vec<ArbeidssoekerRow>,
+    arbeidssoeker_rows: &[ArbeidssoekerRow],
 ) -> anyhow::Result<Vec<ArbeidssoekerV2>> {
     let arbeidssoeker_ider: Vec<i64> = arbeidssoeker_rows.iter().map(|row| row.id).collect();
     let aktor_ider: Vec<String> = arbeidssoeker_rows
@@ -124,7 +113,7 @@ async fn map_rows(
         ledighetsperiode_kompakt::select_by_arbeidssoeker_ids(tx, &arbeidssoeker_ider).await?;
     let periode_ids = ledighetsperiode_rows
         .iter()
-        .map(|row| row.periode_id.clone())
+        .map(|row| row.periode_id)
         .collect();
     let bekreftelse_rows = bekreftelse::select_by_periode_ids(tx, &periode_ids).await?;
     let kontortilknytning_rows = kontortilknytning::select_by_aktor_ids(tx, &aktor_ider).await?;
@@ -150,10 +139,10 @@ async fn map_rows(
 
 fn map_row(
     arbeidssoeker_row: &ArbeidssoekerRow,
-    ledighetsperiode_rows: &Vec<LedighetsperiodeKompaktRow>,
-    bekreftelse_rows: &Vec<BekreftelseRow>,
-    kontortilknytning_rows: &Vec<KontortilknytningRow>,
-    tiltak_rows: &Vec<TiltakRow>,
+    ledighetsperiode_rows: &[LedighetsperiodeKompaktRow],
+    bekreftelse_rows: &[BekreftelseRow],
+    kontortilknytning_rows: &[KontortilknytningRow],
+    tiltak_rows: &[TiltakRow],
 ) -> ArbeidssoekerV2 {
     let ledighetsperiode = find_ledighetsperiode(arbeidssoeker_row, ledighetsperiode_rows);
     let siste_relevante_tiltak = find_siste_relevante_tiltak(arbeidssoeker_row, tiltak_rows);
@@ -165,10 +154,10 @@ fn map_row(
         .and_then(|l| l.egenvurdert_til.clone());
     let bekreftelseloesninger = ledighetsperiode
         .as_ref()
-        .map_or_default(|l| l.bekreftelse_paa_vegne_av.iter().cloned().collect());
+        .map_or_default(|l| l.bekreftelse_paa_vegne_av.to_vec());
     let kontortilknytninger = find_kontortilknytninger(arbeidssoeker_row, kontortilknytning_rows);
     ArbeidssoekerV2 {
-        id: arbeidssoeker_row.id.clone(),
+        id: arbeidssoeker_row.id,
         aktor_id: arbeidssoeker_row.aktor_id.clone(),
         identitetsnummer: arbeidssoeker_row.identitetsnummer.clone(),
         fornavn: arbeidssoeker_row.fornavn.clone(),
@@ -184,19 +173,16 @@ fn map_row(
 
 fn utled_ledighet(
     ledighetsperiode: &LedighetsperiodeKompakt,
-    bekreftelse_rows: &Vec<BekreftelseRow>,
+    bekreftelse_rows: &[BekreftelseRow],
     siste_relevante_tiltak: &Option<Tiltak>,
 ) -> LedighetV2 {
     let periode_id = &ledighetsperiode.periode_id;
-    let periode_startet = ledighetsperiode.periode_startet.clone(); // TODO: Fix
-    let aktiv_periode_startet = ledighetsperiode.periode_startet.clone();
+    let periode_startet = ledighetsperiode.periode_startet; // TODO: Fix
+    let aktiv_periode_startet = ledighetsperiode.periode_startet;
     let ikke_jobbet_siden = ledighetsperiode.ledig_siden.map(OffsetDateTime::date);
     let siste_bekreftelse_levert = finn_siste_bekreftelse_tidspunkt(periode_id, bekreftelse_rows);
-    let helt_ledig_siden = kalkuler_helt_ledig_siden(
-        &periode_startet,
-        &ikke_jobbet_siden,
-        &siste_relevante_tiltak,
-    );
+    let helt_ledig_siden =
+        kalkuler_helt_ledig_siden(&periode_startet, &ikke_jobbet_siden, siste_relevante_tiltak);
     LedighetV2 {
         periode_startet: Some(periode_startet), // TODO: Skal ikke være optional
         aktiv_periode_startet: Some(aktiv_periode_startet), // TODO: Skal ikke være optional
@@ -208,7 +194,7 @@ fn utled_ledighet(
 
 fn find_ledighetsperiode(
     arbeidssoeker_row: &ArbeidssoekerRow,
-    ledighetsperiode_rows: &Vec<LedighetsperiodeKompaktRow>,
+    ledighetsperiode_rows: &[LedighetsperiodeKompaktRow],
 ) -> Option<LedighetsperiodeKompakt> {
     let filtered: Vec<&LedighetsperiodeKompaktRow> = ledighetsperiode_rows
         .iter()
@@ -224,18 +210,18 @@ fn find_ledighetsperiode(
 
 fn finn_siste_bekreftelse_tidspunkt(
     periode_id: &Uuid,
-    bekreftelse_rows: &Vec<BekreftelseRow>,
+    bekreftelse_rows: &[BekreftelseRow],
 ) -> Option<OffsetDateTime> {
     bekreftelse_rows
         .iter()
         .filter(|&b| &b.periode_id == periode_id)
-        .map(|b| b.tidspunkt.clone())
+        .map(|b| b.tidspunkt)
         .max()
 }
 
 fn find_kontortilknytninger(
     arbeidssoeker_row: &ArbeidssoekerRow,
-    kontortilknytning_rows: &Vec<KontortilknytningRow>,
+    kontortilknytning_rows: &[KontortilknytningRow],
 ) -> Vec<Kontortilknytning> {
     kontortilknytning_rows
         .iter()
@@ -246,7 +232,7 @@ fn find_kontortilknytninger(
 
 fn find_siste_relevante_tiltak(
     arbeidssoeker_row: &ArbeidssoekerRow,
-    tiltak_rows: &Vec<TiltakRow>,
+    tiltak_rows: &[TiltakRow],
 ) -> Option<Tiltak> {
     let mut tiltak: Vec<Tiltak> = tiltak_rows
         .iter()
@@ -262,6 +248,7 @@ fn find_siste_relevante_tiltak(
     tiltak.pop() // Tar siste element, om det finnes
 }
 
+#[allow(clippy::if_same_then_else)]
 fn kalkuler_helt_ledig_siden(
     periode_startet: &OffsetDateTime,
     optional_ikke_jobbet_siden: &Option<Date>,
@@ -274,7 +261,7 @@ fn kalkuler_helt_ledig_siden(
         }
         (Some(ikke_jobbet_siden), None) => {
             // Kun arbeidssøker
-            Some(ikke_jobbet_siden.clone())
+            Some(*ikke_jobbet_siden)
         }
         (None, Some(tiltak)) => match tiltak.start_dato {
             // Kun tiltak
@@ -294,7 +281,7 @@ fn kalkuler_helt_ledig_siden(
             // Er arbeidssøker med tiltak
             Some(_) => match tiltak.slutt_dato {
                 Some(tiltak_slutt) => {
-                    let ikke_jobbet_siden = ikke_jobbet_siden.clone();
+                    let ikke_jobbet_siden = *ikke_jobbet_siden;
                     if tiltak_slutt < periode_startet.date() {
                         Some(ikke_jobbet_siden)
                     } else if tiltak_slutt < ikke_jobbet_siden {
@@ -305,7 +292,7 @@ fn kalkuler_helt_ledig_siden(
                 }
                 None => Some(OffsetDateTime::now_utc().date()),
             },
-            None => Some(ikke_jobbet_siden.clone()), // Tiltak har ingen start-dato
+            None => Some(*ikke_jobbet_siden), // Tiltak har ingen start-dato
         },
     }
 }

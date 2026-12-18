@@ -9,6 +9,7 @@ use interne_hendelser::vo::Opplysning;
 use pdl_graphql::pdl::Person;
 use serde::Serialize;
 
+#[allow(unused)]
 struct Regelmotor {
     utlede_fakta: UtledePersonFakta,
     regelsett: Regelsett,
@@ -40,6 +41,7 @@ pub struct Evaluering {
     pub resultat: Evalueringsresultat,
 }
 
+#[allow(unused)]
 impl Regelmotor {
     fn v2() -> Self {
         Self {

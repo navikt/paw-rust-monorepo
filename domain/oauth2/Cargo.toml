@@ -9,7 +9,6 @@ errors = { path = "../../domain/errors" }
 
 strum = { workspace = true }
 serde = { workspace = true }
-anyhow = { workspace = true }
 thiserror = { workspace = true }
 jsonwebtoken = { workspace = true }
 axum = { workspace = true }

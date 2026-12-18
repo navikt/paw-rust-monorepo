@@ -51,8 +51,8 @@ impl From<&TiltakRow> for Tiltak {
             tiltak_type: row.tiltak_type.clone(),
             status,
             opphav,
-            start_dato: row.start_dato.clone(),
-            slutt_dato: row.slutt_dato.clone(),
+            start_dato: row.start_dato,
+            slutt_dato: row.slutt_dato,
         }
     }
 }

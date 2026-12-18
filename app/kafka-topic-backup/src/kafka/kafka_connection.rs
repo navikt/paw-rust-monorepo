@@ -17,6 +17,8 @@ pub fn create_kafka_consumer(
 ) -> Result<StreamConsumer<HwmRebalanceHandler>> {
     create_kafka_consumer_inner(app_state, pg_pool, kafka_config, topics, None)
 }
+
+#[allow(unused)]
 pub fn create_kafka_consumer_with_sender(
     app_state: Arc<AppState>,
     pg_pool: PgPool,

@@ -1,3 +1,6 @@
+// Derive-makroene (strum) genererer kode som bruker den utfasede varianten `Retting`.
+#![allow(deprecated)]
+
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumString};
 

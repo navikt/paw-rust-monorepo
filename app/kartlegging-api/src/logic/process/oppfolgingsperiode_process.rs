@@ -26,13 +26,13 @@ impl OppfolgingsperiodeProcessor {
         data: &'a OppfolgingsperiodeEndret,
     ) -> anyhow::Result<u64> {
         let row = KontortilknytningRow::new(
-            data.id.clone(),
+            data.id,
             data.aktor_id.clone(),
             data.ident.clone(),
             data.kontor.kontor_id.clone(),
             data.kontor.kontor_navn.clone(),
             KontorType::Arbeidsoppfolging.as_ref().to_string(), // Akkurat nå vil alle kontortilknytninger være av type Arbeidsoppfolging. Feltet åpner for å kunne ta imot andre typer tilknytninger i fremtiden
-            data.start_tidspunkt.clone(),
+            data.start_tidspunkt,
         );
         let count = kontortilknytning::count_by_id(tx, &data.id).await?;
         if count > 1 {
@@ -70,10 +70,10 @@ impl PayloadProcessor for OppfolgingsperiodeProcessor {
 
                 match hendelse {
                     Oppfolgingsperiode::Startet(data) => {
-                        self.upsert_kontortilknytning(tx, &message, &data).await?
+                        self.upsert_kontortilknytning(tx, message, &data).await?
                     }
                     Oppfolgingsperiode::Endret(data) => {
-                        self.upsert_kontortilknytning(tx, &message, &data).await?
+                        self.upsert_kontortilknytning(tx, message, &data).await?
                     }
                     Oppfolgingsperiode::Avsluttet(data) => {
                         self.delete_kontortilknytning(tx, &data).await?

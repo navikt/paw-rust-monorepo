@@ -33,10 +33,7 @@ impl EgenvurderingRow {
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn count_by_id<'a>(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &'a Uuid,
-) -> anyhow::Result<i64> {
+pub async fn count_by_id(tx: &mut Transaction<'_, Postgres>, id: &Uuid) -> anyhow::Result<i64> {
     tracing::debug!("Count egenvurderinger by id");
     let count = sqlx::query_scalar(
         r#"
@@ -53,9 +50,9 @@ pub async fn count_by_id<'a>(
 
 #[allow(unused)]
 #[tracing::instrument(skip_all)]
-pub async fn select_by_id<'a>(
+pub async fn select_by_id(
     tx: &mut Transaction<'_, Postgres>,
-    id: &'a Uuid,
+    id: &Uuid,
 ) -> anyhow::Result<Option<EgenvurderingRow>> {
     tracing::debug!("Select egenvurdering by id");
     let row = sqlx::query_as::<_, EgenvurderingRow>(
@@ -78,9 +75,9 @@ pub async fn select_by_id<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn insert<'a>(
+pub async fn insert(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a EgenvurderingRow,
+    row: &EgenvurderingRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Insert egenvurdering");
     let result = sqlx::query(
@@ -96,12 +93,12 @@ pub async fn insert<'a>(
         ) VALUES ($1, $2, $3, $4, $5, $6, $7)
         "#,
     )
-    .bind(&row.id)
-    .bind(&row.periode_id)
-    .bind(&row.profilering_id)
+    .bind(row.id)
+    .bind(row.periode_id)
+    .bind(row.profilering_id)
     .bind(&row.profilert_til)
     .bind(&row.egenvurdert_til)
-    .bind(&row.tidspunkt)
+    .bind(row.tidspunkt)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
@@ -109,9 +106,9 @@ pub async fn insert<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn update<'a>(
+pub async fn update(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a EgenvurderingRow,
+    row: &EgenvurderingRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Update egenvurdering");
     let result = sqlx::query(
@@ -126,12 +123,12 @@ pub async fn update<'a>(
         ) = ($2, $3, $4, $5, $6, $7) WHERE id = $1
         "#,
     )
-    .bind(&row.id)
-    .bind(&row.periode_id)
-    .bind(&row.profilering_id)
+    .bind(row.id)
+    .bind(row.periode_id)
+    .bind(row.profilering_id)
     .bind(&row.profilert_til)
     .bind(&row.egenvurdert_til)
-    .bind(&row.tidspunkt)
+    .bind(row.tidspunkt)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;

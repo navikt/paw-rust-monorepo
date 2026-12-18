@@ -15,7 +15,7 @@ pub(crate) async fn utled_arbeidsledighet_for_periode_med_aktiv_kartlegging<'a>(
     arbeidsledig_fra: &'a Option<OffsetDateTime>,
     periode_gap_grense_for_ledighet: i64,
 ) -> anyhow::Result<Option<OffsetDateTime>> {
-    let arbeidsledighet = match arbeidsledig_fra.clone() {
+    let arbeidsledighet = match *arbeidsledig_fra {
         // Bruk ledighet fra aktiv kartlegging
         Some(arbeidssledig_fra) => Some(arbeidssledig_fra),
         // Ingen ledighet fra aktiv kartlegging, så prøv å utlede fra bekreftelser
@@ -78,7 +78,7 @@ pub(crate) async fn utled_arbeidsledighet_for_periode_uten_aktiv_kartlegging<'a>
     Ok(arbeidsledighet)
 }
 
-pub(crate) async fn utled_arbeidsledighet_for_bekreftelse<'a>(
+pub(crate) async fn utled_arbeidsledighet_for_bekreftelse(
     tx: &mut Transaction<'_, Postgres>,
     hendelse: &Bekreftelse,
     kartlegging_row: &KartleggingRow,
@@ -95,7 +95,7 @@ pub(crate) async fn utled_arbeidsledighet_for_bekreftelse<'a>(
             // Har ikke jobbet og ledighet er ikke satt
             None => {
                 let arbeidsledig_fra = utled_arbeidsledighet_fra_bekreftelse_rows(
-                    &bekreftelse_rows,
+                    bekreftelse_rows,
                     &kartlegging_row.arbeidssoeker_fra,
                 );
 
@@ -133,7 +133,7 @@ fn utled_arbeidsledighet_fra_bekreftelse_rows<'a>(
             arbeidsledighet = if row.gjelder_til <= *periode_startet {
                 None
             } else if row.gjelder_fra < *periode_startet {
-                Some(periode_startet.clone())
+                Some(*periode_startet)
             } else {
                 Some(row.gjelder_fra)
             }
@@ -165,7 +165,7 @@ async fn utled_arbeidsledig_fra_tidligere_kartlegging<'a>(
 fn utled_arbeidsledig_fra_tidligere_kartlegging_rows<'a>(
     periode_id: &'a Uuid,
     periode_startet: &'a OffsetDateTime,
-    kartlegging_rows: &'a Vec<KartleggingRow>,
+    kartlegging_rows: &'a [KartleggingRow],
     periode_gap_grense_for_ledighet: i64,
 ) -> anyhow::Result<Option<OffsetDateTime>> {
     let kartlegging_row = kartlegging_rows
@@ -783,17 +783,17 @@ mod tests {
         gjelder_til: OffsetDateTime,
         har_jobbet: bool,
     ) -> BekreftelseRow {
-        BekreftelseRow::new(
-            Uuid::new_v4(),
-            Uuid::new_v4(),
+        BekreftelseRow {
+            id: Uuid::new_v4(),
+            periode_id: Uuid::new_v4(),
             gjelder_fra,
             gjelder_til,
             har_jobbet,
-            true,
-            Bekreftelsesloesning::Arbeidssoekerregisteret
+            vil_fortsette: true,
+            bekreftelsesloesning: Bekreftelsesloesning::Arbeidssoekerregisteret
                 .as_ref()
                 .to_string(),
-            OffsetDateTime::now_utc(),
-        )
+            tidspunkt: OffsetDateTime::now_utc(),
+        }
     }
 }

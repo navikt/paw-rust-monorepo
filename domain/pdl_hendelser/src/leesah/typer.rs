@@ -64,7 +64,7 @@ impl<'de> Deserialize<'de> for Opplysningstype {
         D: Deserializer<'de>,
     {
         let value = String::deserialize(deserializer)?;
-        Ok(value.parse().unwrap_or_else(|_| Self::UkjentVerdi))
+        Ok(value.parse().unwrap_or(Self::UkjentVerdi))
     }
 }
 

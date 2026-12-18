@@ -188,10 +188,10 @@ pub async fn init_pdl_mock(
     let mut mocks = vec![];
 
     for (ident, identer) in mock_responses.hent_identer {
-        mocks.push(ident_mock(mockito_server, &ident, &identer).await);
+        mocks.push(ident_mock(mockito_server, ident, &identer).await);
     }
     for (ident, person) in mock_responses.hent_person {
-        mocks.push(person_mock(mockito_server, &ident, &person).await);
+        mocks.push(person_mock(mockito_server, ident, &person).await);
     }
     mocks.push(person_navn_mock(mockito_server, mock_responses.hent_person_navn).await);
 
@@ -347,7 +347,7 @@ async fn person_navn_mock(
         .await
 }
 
-fn ident_from_request<'a>(request: &Request) -> Option<String> {
+fn ident_from_request(request: &Request) -> Option<String> {
     request
         .body()
         .ok()

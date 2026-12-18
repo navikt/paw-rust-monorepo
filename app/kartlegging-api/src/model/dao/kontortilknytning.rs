@@ -36,10 +36,7 @@ impl KontortilknytningRow {
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn count_by_id<'a>(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &'a Uuid,
-) -> anyhow::Result<i64> {
+pub async fn count_by_id(tx: &mut Transaction<'_, Postgres>, id: &Uuid) -> anyhow::Result<i64> {
     tracing::debug!("Count kontortilknytning by id");
     let count = sqlx::query_scalar(
         r#"
@@ -56,9 +53,9 @@ pub async fn count_by_id<'a>(
 
 #[allow(unused)]
 #[tracing::instrument(skip_all)]
-pub async fn select_by_id<'a>(
+pub async fn select_by_id(
     tx: &mut Transaction<'_, Postgres>,
-    id: &'a Uuid,
+    id: &Uuid,
 ) -> anyhow::Result<Option<KontortilknytningRow>> {
     tracing::debug!("Select kontortilknytning by id");
     let rows = sqlx::query_as::<_, KontortilknytningRow>(
@@ -108,9 +105,9 @@ pub async fn select_by_aktor_ids(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn insert<'a>(
+pub async fn insert(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a KontortilknytningRow,
+    row: &KontortilknytningRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Insert kontortilknytning");
     let result = sqlx::query(
@@ -127,13 +124,13 @@ pub async fn insert<'a>(
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         "#,
     )
-    .bind(&row.id)
+    .bind(row.id)
     .bind(&row.aktor_id)
     .bind(&row.identitetsnummer)
     .bind(&row.kontor_id)
     .bind(&row.kontor_navn)
     .bind(&row.kontor_type)
-    .bind(&row.tidspunkt)
+    .bind(row.tidspunkt)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
@@ -141,9 +138,9 @@ pub async fn insert<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn update<'a>(
+pub async fn update(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a KontortilknytningRow,
+    row: &KontortilknytningRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Update kontortilknytning");
     let result = sqlx::query(
@@ -159,13 +156,13 @@ pub async fn update<'a>(
         ) = ($2, $3, $4, $5, $6, $7, $8) WHERE id = $1
         "#,
     )
-    .bind(&row.id)
+    .bind(row.id)
     .bind(&row.aktor_id)
     .bind(&row.identitetsnummer)
     .bind(&row.kontor_id)
     .bind(&row.kontor_navn)
     .bind(&row.kontor_type)
-    .bind(&row.tidspunkt)
+    .bind(row.tidspunkt)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
@@ -173,14 +170,14 @@ pub async fn update<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn delete<'a>(tx: &mut Transaction<'_, Postgres>, id: &'a Uuid) -> anyhow::Result<u64> {
+pub async fn delete(tx: &mut Transaction<'_, Postgres>, id: &Uuid) -> anyhow::Result<u64> {
     tracing::debug!("Delete kontortilknytning");
     let result = sqlx::query(
         r#"
         DELETE FROM kontortilknytninger WHERE id = $1
         "#,
     )
-    .bind(&id)
+    .bind(id)
     .execute(&mut **tx)
     .await?;
     Ok(result.rows_affected())

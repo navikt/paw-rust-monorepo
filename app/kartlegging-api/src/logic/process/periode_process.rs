@@ -174,7 +174,7 @@ impl PeriodeProcessor {
 
             // Lagre ny kartlegging
             let kartlegging_row = KartleggingRow::new(
-                hendelse.id.clone(),
+                hendelse.id,
                 arbeidssoeker.id,
                 arbeidssoeker_fra,
                 arbeidssoeker_til,

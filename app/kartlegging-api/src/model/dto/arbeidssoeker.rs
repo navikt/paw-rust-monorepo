@@ -17,28 +17,6 @@ pub struct Arbeidssoeker {
 }
 
 impl Arbeidssoeker {
-    pub fn new(
-        id: i64,
-        aktor_id: String,
-        identitetsnummer: String,
-        fornavn: Option<String>,
-        mellomnavn: Option<String>,
-        etternavn: Option<String>,
-        ledighetsperioder: Vec<Ledighetsperiode>,
-        kontortilknytninger: Vec<Kontortilknytning>,
-    ) -> Self {
-        Self {
-            id,
-            aktor_id,
-            identitetsnummer,
-            fornavn,
-            mellomnavn,
-            etternavn,
-            ledighetsperioder,
-            kontortilknytninger,
-        }
-    }
-
     pub fn from_identer(id: i64, aktor_id: String, identitetsnummer: String) -> Self {
         Self {
             id,
@@ -65,28 +43,4 @@ pub struct ArbeidssoekerKompakt {
     pub etternavn: Option<String>,
     pub ledighetsperioder: Vec<LedighetsperiodeKompakt>,
     pub kontortilknytninger: Vec<Kontortilknytning>,
-}
-
-impl ArbeidssoekerKompakt {
-    pub fn new(
-        id: i64,
-        aktor_id: String,
-        identitetsnummer: String,
-        fornavn: Option<String>,
-        mellomnavn: Option<String>,
-        etternavn: Option<String>,
-        ledighetsperioder: Vec<LedighetsperiodeKompakt>,
-        kontortilknytninger: Vec<Kontortilknytning>,
-    ) -> Self {
-        Self {
-            id,
-            aktor_id,
-            identitetsnummer,
-            fornavn,
-            mellomnavn,
-            etternavn,
-            ledighetsperioder,
-            kontortilknytninger,
-        }
-    }
 }

@@ -18,9 +18,9 @@ impl BekreftelsePaaVegneAvRow {
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn select_by_periode_id<'a>(
+pub async fn select_by_periode_id(
     tx: &mut Transaction<'_, Postgres>,
-    periode_id: &'a Uuid,
+    periode_id: &Uuid,
 ) -> anyhow::Result<Vec<BekreftelsePaaVegneAvRow>> {
     tracing::debug!("Select bekreftelse_paavegneav by periode_id");
     let rows = sqlx::query_as::<_, BekreftelsePaaVegneAvRow>(
@@ -39,9 +39,9 @@ pub async fn select_by_periode_id<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn insert<'a>(
+pub async fn insert(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a BekreftelsePaaVegneAvRow,
+    row: &BekreftelsePaaVegneAvRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Insert bekreftelse_paavegneav");
     let result = sqlx::query(
@@ -53,7 +53,7 @@ pub async fn insert<'a>(
         ) VALUES ($1, $2, $3)
         "#,
     )
-    .bind(&row.periode_id)
+    .bind(row.periode_id)
     .bind(&row.bekreftelsesloesninger)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
@@ -62,9 +62,9 @@ pub async fn insert<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn update<'a>(
+pub async fn update(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a BekreftelsePaaVegneAvRow,
+    row: &BekreftelsePaaVegneAvRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Update bekreftelse_paavegneav");
     let result = sqlx::query(
@@ -75,7 +75,7 @@ pub async fn update<'a>(
         ) = ($2, $3) WHERE periode_id = $1
         "#,
     )
-    .bind(&row.periode_id)
+    .bind(row.periode_id)
     .bind(&row.bekreftelsesloesninger)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)

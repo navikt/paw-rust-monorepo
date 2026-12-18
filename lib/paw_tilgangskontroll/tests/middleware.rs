@@ -40,6 +40,7 @@ impl Policy for PrincipalCheckPolicy {
     }
 }
 
+#[allow(unused)]
 struct ExternalCallPolicy;
 
 impl Policy for ExternalCallPolicy {

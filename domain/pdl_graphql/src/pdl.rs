@@ -48,6 +48,7 @@ pub type InnflyttingTilNorge = HentPersonBolkHentPersonBolkPersonInnflyttingTilN
 pub type InnflyttingTilNorgeFolkeregistermetadata =
     HentPersonBolkHentPersonBolkPersonInnflyttingTilNorgeFolkeregistermetadata;
 
+#[allow(clippy::derivable_impls)]
 impl Default for Person {
     fn default() -> Self {
         Self {
@@ -62,6 +63,7 @@ impl Default for Person {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for Bostedsadresse {
     fn default() -> Self {
         Self {
@@ -76,6 +78,7 @@ impl Default for Bostedsadresse {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for Vegadresse {
     fn default() -> Self {
         Self {
@@ -84,6 +87,7 @@ impl Default for Vegadresse {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for Matrikkeladresse {
     fn default() -> Self {
         Self {
@@ -92,6 +96,7 @@ impl Default for Matrikkeladresse {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for UkjentBosted {
     fn default() -> Self {
         Self {
@@ -100,6 +105,7 @@ impl Default for UkjentBosted {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for UtenlandskAdresse {
     fn default() -> Self {
         Self {
@@ -108,6 +114,7 @@ impl Default for UtenlandskAdresse {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for Statsborgerskap {
     fn default() -> Self {
         Self {
@@ -117,12 +124,14 @@ impl Default for Statsborgerskap {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for StatsborgerskapMetadata {
     fn default() -> Self {
         Self { endringer: vec![] }
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for Folkeregisterpersonstatus {
     fn default() -> Self {
         Self {
@@ -132,12 +141,14 @@ impl Default for Folkeregisterpersonstatus {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for FolkeregisterpersonstatusMetadata {
     fn default() -> Self {
         Self { endringer: vec![] }
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for Opphold {
     fn default() -> Self {
         Self {
@@ -149,12 +160,14 @@ impl Default for Opphold {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for OppholdMetadata {
     fn default() -> Self {
         Self { endringer: vec![] }
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for UtflyttingFraNorge {
     fn default() -> Self {
         Self {
@@ -164,6 +177,7 @@ impl Default for UtflyttingFraNorge {
     }
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for InnflyttingTilNorge {
     fn default() -> Self {
         Self {

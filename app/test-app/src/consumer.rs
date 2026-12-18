@@ -6,6 +6,7 @@ use rdkafka::consumer::{Consumer, StreamConsumer};
 use sqlx::PgPool;
 use std::sync::Arc;
 
+#[allow(unused)]
 pub fn create_consumer(
     app_state: Arc<AppState>,
     pg_pool: PgPool,

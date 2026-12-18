@@ -111,6 +111,7 @@ mod tests {
     use crate::regler::regelsett::Evalueringsresultat;
     use interne_hendelser::vo::Opplysning::*;
 
+    #[allow(unused)]
     fn krever_manuel_vurdering_ider(opplysninger: &[Opplysning]) -> Vec<RegelId> {
         match regelsett_v2().evaluer(opplysninger) {
             Evalueringsresultat::Godkjent { .. } => {

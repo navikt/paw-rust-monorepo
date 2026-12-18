@@ -28,6 +28,7 @@ pub(crate) fn routes(
         .with_state(RouterState::new(poao_tilgang_client.clone()))
 }
 
+#[allow(clippy::result_large_err)]
 #[tracing::instrument(skip_all)]
 async fn handle_post(
     State(state): State<RouterState>,

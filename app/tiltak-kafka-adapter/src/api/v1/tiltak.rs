@@ -26,6 +26,7 @@ pub(crate) fn routes(
         .with_state(RouterState::new(mulighetsrommet_client))
 }
 
+#[allow(clippy::result_large_err)]
 #[tracing::instrument(skip_all)]
 async fn finn_tiltak(
     State(state): State<RouterState>,

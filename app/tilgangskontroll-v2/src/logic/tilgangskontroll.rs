@@ -80,10 +80,7 @@ impl Tilgangskontroll {
     }
 
     async fn tilgang(&self, policies: Vec<Policy>) -> anyhow::Result<bool> {
-        let policy_requests = policies
-            .iter()
-            .map(|policy| PolicyRequest::new(policy))
-            .collect();
+        let policy_requests = policies.iter().map(PolicyRequest::new).collect();
         let request = EvaluatePoliciesRequest::new(policy_requests);
         let response = self.poao_tilgang_client.evaluate(request).await?;
         Ok(response.is_permitted())

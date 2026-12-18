@@ -36,6 +36,7 @@ pub(crate) fn routes(
         .with_state(RouterState::new(pg_pool.clone()))
 }
 
+#[allow(clippy::result_large_err)]
 #[tracing::instrument(skip_all)]
 async fn finn_arbeidsledighet(
     State(state): State<RouterState>,

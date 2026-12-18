@@ -18,7 +18,7 @@ pub fn peek_issuer(token: &str) -> Result<String, OAuthError> {
     insecure_decode::<IssClaim>(token)
         .map(|data| data.claims.iss)
         .map_err(|e| {
-            OAuthError::InvalidToken(format!("Kunne ikke trekke ut 'iss' claim pga {}", &e))
+            OAuthError::InvalidToken(format!("Kunne ikke trekke ut 'iss' claim pga {}", e))
         })
 }
 
@@ -42,7 +42,7 @@ pub fn validate_token<C: for<'de> Deserialize<'de>>(
         .map_err(|e| {
             OAuthError::InvalidToken(format!(
                 "Kunne ikke trekke ut ett av ['exp', 'iss', 'aud'] claims pga {}",
-                &e
+                e
             ))
         })
 }

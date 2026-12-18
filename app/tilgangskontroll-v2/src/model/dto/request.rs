@@ -12,6 +12,7 @@ pub struct NavAnsattPersonTilgangRequest {
 }
 
 impl NavAnsattPersonTilgangRequest {
+    #[allow(clippy::result_large_err)]
     pub fn validate(&self, path: &str) -> Result<(), ProblemDetails> {
         if self.nav_ident.is_empty() {
             let detail = format!("Felt 'nav_ident' har feil lengde: {}", self.nav_ident.len());
@@ -37,6 +38,7 @@ pub struct NavAnsattNavEnhetTilgangRequest {
 }
 
 impl NavAnsattNavEnhetTilgangRequest {
+    #[allow(clippy::result_large_err)]
     pub fn validate(&self, path: &str) -> Result<(), ProblemDetails> {
         if self.nav_ident.is_empty() {
             let detail = format!("Felt 'nav_ident' har feil lengde: {}", self.nav_ident.len());

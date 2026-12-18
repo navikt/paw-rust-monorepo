@@ -10,6 +10,12 @@ impl TokenClientStub {
     }
 }
 
+impl Default for TokenClientStub {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl M2MTokenClient for TokenClientStub {
     async fn get_token(&self, _target: String) -> anyhow::Result<TokenResponse> {

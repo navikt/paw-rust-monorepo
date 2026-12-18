@@ -6,7 +6,6 @@ use crate::model::dao::{bekreftelse, kartlegging};
 use crate::model::error::{DaoError, PayloadProcessorError};
 use crate::model::result::ProcessorResult;
 use eksterne_hendelser::bekreftelse::bekreftelse::Bekreftelse;
-use eksterne_hendelser::vo::metadata::Metadata;
 use paw_avro_serde::serde::AvroDeserializer;
 use paw_kafka::hwm::hwm_message_processor::ProcessorError;
 use rdkafka::Message;
@@ -36,16 +35,7 @@ impl BekreftelseProcessor {
         message: &OwnedMessage,
         hendelse: &'a Bekreftelse,
     ) -> anyhow::Result<u64> {
-        let row = BekreftelseRow::new(
-            hendelse.id,
-            hendelse.periode_id,
-            hendelse.svar.gjelder_fra,
-            hendelse.svar.gjelder_til,
-            hendelse.svar.har_jobbet_i_denne_perioden,
-            hendelse.svar.vil_fortsette_som_arbeidssoeker,
-            hendelse.bekreftelsesloesning.as_ref().to_string(),
-            hendelse.svar.sendt_inn_av.tidspunkt().to_owned(),
-        );
+        let row: BekreftelseRow = hendelse.into();
         let count = bekreftelse::count_by_id(tx, &hendelse.id).await?;
         if count > 1 {
             Err(DaoError::multiple_rows(message, "bekreftelser", count as usize).into())
@@ -86,8 +76,8 @@ impl BekreftelseProcessor {
             } else {
                 let arbeidsledig_fra = utled_arbeidsledighet_for_bekreftelse(
                     tx,
-                    &hendelse,
-                    &kartlegging_row,
+                    hendelse,
+                    kartlegging_row,
                     &bekreftelse_rows,
                     self.app_config.periode_gap_grense_for_ledighet,
                 )
@@ -131,10 +121,10 @@ impl PayloadProcessor for BekreftelseProcessor {
                 tracing::debug!("Mottok {}-hendelse", &hendelse);
 
                 // Lagre bekreftelse
-                self.lagre_bekreftelse(tx, &message, &hendelse).await?;
+                self.lagre_bekreftelse(tx, message, &hendelse).await?;
 
                 // Lagre kartlegging
-                self.lagre_kartlegging(tx, &message, &hendelse).await
+                self.lagre_kartlegging(tx, message, &hendelse).await
             }
         }
     }

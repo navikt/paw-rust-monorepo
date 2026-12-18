@@ -25,11 +25,11 @@ impl ArbeidssoekerService {
     pub async fn hent_identiteter<'a>(
         &'a self,
         message: &'a OwnedMessage,
-        identitetsnummer: &'a String,
+        identitetsnummer: &str,
     ) -> anyhow::Result<Arbeidssoeker> {
         let identiteter_response = self
             .key_gen_client
-            .finn_identiteter(identitetsnummer.clone())
+            .finn_identiteter(identitetsnummer.to_owned())
             .await?;
         let arbeidssoeker_id = identiteter_response
             .arbeidssoeker_id
@@ -55,10 +55,10 @@ impl ArbeidssoekerService {
     pub async fn hent_navn<'a>(
         &'a self,
         message: &'a OwnedMessage,
-        identitetsnummer: &String,
+        identitetsnummer: &str,
     ) -> anyhow::Result<Option<Navn>> {
-        let identitetsnummer_struct =
-            Identitetsnummer::new(identitetsnummer.clone()).ok_or_else(|| {
+        let identitetsnummer_struct = Identitetsnummer::new(identitetsnummer.to_owned())
+            .ok_or_else(|| {
                 PayloadProcessorError::processing_error(
                     message,
                     "Ugyldig identitetsnummer fra kafka-key-gen",

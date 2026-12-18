@@ -1,6 +1,6 @@
 use crate::model::dao::arbeidssoeker::ArbeidssoekerRow;
 
-#[derive(Eq)]
+#[derive(Default, Eq)]
 pub struct Navn {
     fornavn: Option<String>,
     mellomnavn: Option<String>,
@@ -58,25 +58,11 @@ impl Navn {
     }
 }
 
-impl Default for Navn {
-    fn default() -> Self {
-        Self {
-            fornavn: None,
-            mellomnavn: None,
-            etternavn: None,
-        }
-    }
-}
-
 impl PartialEq for Navn {
     fn eq(&self, other: &Self) -> bool {
         self.fornavn_eq(&other.fornavn)
             && self.mellomnavn_eq(&other.mellomnavn)
             && self.etternavn_eq(&other.etternavn)
-    }
-
-    fn ne(&self, other: &Self) -> bool {
-        !self.eq(other)
     }
 }
 

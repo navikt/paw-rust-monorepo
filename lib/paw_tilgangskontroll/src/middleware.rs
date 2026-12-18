@@ -30,6 +30,7 @@ fn tilgangskontroll_middleware_boxed<P: Policy>(
     Box::pin(tilgangskontroll_middleware(state, request, next))
 }
 
+#[allow(clippy::result_large_err)]
 #[tracing::instrument(skip_all)]
 async fn tilgangskontroll_middleware<P: Policy>(
     State(policy): State<Arc<P>>,

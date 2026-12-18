@@ -132,10 +132,7 @@ pub async fn select_by_arbeidssoeker_ids_and_statuses(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn insert<'a>(
-    tx: &mut Transaction<'_, Postgres>,
-    row: &'a TiltakRow,
-) -> anyhow::Result<u64> {
+pub async fn insert(tx: &mut Transaction<'_, Postgres>, row: &TiltakRow) -> anyhow::Result<u64> {
     tracing::debug!("Insert tiltak");
     let result = sqlx::query(
         r#"
@@ -155,17 +152,17 @@ pub async fn insert<'a>(
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         "#,
     )
-    .bind(&row.id)
-    .bind(&row.arbeidssoeker_id)
+    .bind(row.id)
+    .bind(row.arbeidssoeker_id)
     .bind(&row.identitetsnummer)
     .bind(&row.tittel)
     .bind(&row.tiltak_type)
     .bind(&row.status)
     .bind(&row.opphav)
-    .bind(&row.start_dato)
-    .bind(&row.slutt_dato)
-    .bind(&row.opprettet_tidspunkt)
-    .bind(&row.oppdatert_tidspunkt)
+    .bind(row.start_dato)
+    .bind(row.slutt_dato)
+    .bind(row.opprettet_tidspunkt)
+    .bind(row.oppdatert_tidspunkt)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;

@@ -3,11 +3,8 @@ use crate::model::dao::arbeidssoeker;
 use crate::model::dao::arbeidssoeker::ArbeidssoekerRow;
 use crate::model::dto::arbeidssoeker::ArbeidssoekerKompakt;
 use crate::model::dto::kontortilknytning::KontorType;
-use crate::model::dto::request::{
-    IdentitetsnummerQueryRequest, PagingRequest, TilknyttetKontorQueryRequest,
-};
+use crate::model::dto::request::{IdentitetsnummerQueryRequest, TilknyttetKontorQueryRequest};
 use crate::model::dto::response::ArbeidsledighetResponse;
-use crate::model::sort::SortOrder;
 use sqlx::{Postgres, Transaction};
 
 #[tracing::instrument(skip_all)]
@@ -16,11 +13,7 @@ pub async fn finn_for_identitetsnummer_query_request(
     request: &IdentitetsnummerQueryRequest,
 ) -> anyhow::Result<ArbeidsledighetResponse> {
     let identitetsnummer = &request.identitetsnummer;
-    let paging = request.paging.clone().unwrap_or_else(|| PagingRequest {
-        page: 1,
-        page_size: 1000,
-        sort_order: SortOrder::Ascending,
-    });
+    let paging = request.paging.clone().unwrap_or_default();
     tracing::info!(
         "Finner arbeidssøkere for identitetsnummer, offset {}, limit {}, sort_order {}",
         paging.offset(),
@@ -28,7 +21,7 @@ pub async fn finn_for_identitetsnummer_query_request(
         paging.sort_order.to_string()
     );
     let arbeidssoeker_rows =
-        arbeidssoeker::select_by_identitetsnummer(tx, &identitetsnummer).await?;
+        arbeidssoeker::select_by_identitetsnummer(tx, identitetsnummer).await?;
     let arbeidssoekere = map_rows(tx, &arbeidssoeker_rows).await?;
     let hit_size = arbeidssoekere.len() as i32;
     let total_count = arbeidssoeker_rows.len() as i64;
@@ -56,15 +49,11 @@ pub async fn finn_for_kontortilknytning_query_request(
         .iter()
         .map(|kt| kt.as_ref().to_string())
         .collect::<Vec<String>>();
-    let paging = request.paging.clone().unwrap_or_else(|| PagingRequest {
-        page: 1,
-        page_size: 1000,
-        sort_order: SortOrder::Ascending,
-    });
+    let paging = request.paging.clone().unwrap_or_default();
 
     let total_count = arbeidssoeker::count_by_kontortilknytning(
         tx,
-        &kontor_id,
+        kontor_id,
         &kontor_typer,
         &request.ledig_siden,
     )
@@ -83,7 +72,7 @@ pub async fn finn_for_kontortilknytning_query_request(
     );
     let arbeidssoeker_rows = arbeidssoeker::select_by_kontortilknytning(
         tx,
-        &kontor_id,
+        kontor_id,
         &kontor_typer,
         &request.ledig_siden,
         paging.offset(),
@@ -124,16 +113,16 @@ async fn map_rows(
         let kontortilknytninger = kontortilknytninger_by_aktor_id
             .remove(&row.aktor_id)
             .unwrap_or_default();
-        arbeidssoekere.push(ArbeidssoekerKompakt::new(
-            row.id.clone(),
-            row.aktor_id.clone(),
-            row.identitetsnummer.clone(),
-            row.fornavn.clone(),
-            row.mellomnavn.clone(),
-            row.etternavn.clone(),
+        arbeidssoekere.push(ArbeidssoekerKompakt {
+            id: row.id,
+            aktor_id: row.aktor_id.clone(),
+            identitetsnummer: row.identitetsnummer.clone(),
+            fornavn: row.fornavn.clone(),
+            mellomnavn: row.mellomnavn.clone(),
+            etternavn: row.etternavn.clone(),
             ledighetsperioder,
             kontortilknytninger,
-        ))
+        })
     }
     Ok(arbeidssoekere)
 }

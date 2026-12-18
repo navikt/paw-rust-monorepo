@@ -4,8 +4,6 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
-paw_avro_serde = { path = "../../lib/paw_avro_serde" }
-
 serde = { workspace = true, features = ["derive"] }
 uuid = { workspace = true, features = ["serde"] }
 strum = { workspace = true }
@@ -15,6 +13,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 types = { path = "../types" }
+paw_avro_serde = { path = "../../lib/paw_avro_serde" }
 schema_registry_mock = { path = "../../test/schema_registry_mock" }
 
 tokio = { workspace = true }

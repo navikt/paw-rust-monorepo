@@ -18,6 +18,7 @@ const PRIMITIVE_FORMAT: &[time::format_description::FormatItem<'static>] = time:
 pub struct UtledeUtflyttingFakta;
 
 impl UtledeFakta<Person, Opplysning> for UtledeUtflyttingFakta {
+    #[allow(clippy::if_same_then_else)]
     fn utlede_fakta(&self, input: &Person) -> Result<Vec<Opplysning>, FaktaFeil> {
         let innflyttinger = input
             .innflytting_til_norge

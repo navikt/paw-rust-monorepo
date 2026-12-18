@@ -41,11 +41,10 @@ pub struct IdentitetsnummerQueryRequest {
 }
 
 impl IdentitetsnummerQueryRequest {
+    #[allow(clippy::result_large_err)]
     pub fn validate(&self, path: &str) -> Result<(), ProblemDetails> {
         if let Some(paging) = &self.paging {
-            if let Err(error) = paging.validate(path) {
-                return Err(error);
-            }
+            paging.validate(path)?;
         }
 
         match Identitetsnummer::new(self.identitetsnummer.clone()) {
@@ -70,6 +69,7 @@ pub struct TilknyttetKontorQueryRequest {
 }
 
 impl TilknyttetKontorQueryRequest {
+    #[allow(clippy::result_large_err)]
     pub fn validate(&self, path: &str) -> Result<(), ProblemDetails> {
         if let Some(paging) = &self.paging {
             paging.validate(path)?
@@ -94,6 +94,16 @@ pub struct PagingRequest {
     pub sort_order: SortOrder,
 }
 
+impl Default for PagingRequest {
+    fn default() -> Self {
+        Self {
+            page: 1,
+            page_size: 1000,
+            sort_order: SortOrder::Ascending,
+        }
+    }
+}
+
 impl PagingRequest {
     pub fn as_response(&self, hit_size: i32, total_count: i64) -> PagingResponse {
         PagingResponse {
@@ -104,9 +114,7 @@ impl PagingRequest {
             sort_order: self.sort_order.clone(),
         }
     }
-}
 
-impl PagingRequest {
     pub fn offset(&self) -> i32 {
         (self.page - 1) * self.page_size
     }
@@ -115,6 +123,7 @@ impl PagingRequest {
         self.page_size
     }
 
+    #[allow(clippy::result_large_err)]
     pub fn validate(&self, path: &str) -> Result<(), ProblemDetails> {
         if self.page < 1 {
             let error = ProblemDetails::validation_error(

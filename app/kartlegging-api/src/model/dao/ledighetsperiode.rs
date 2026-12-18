@@ -541,16 +541,16 @@ mod tests {
         ) {
             bekreftelse::insert(
                 tx,
-                &BekreftelseRow::new(
-                    Uuid::new_v4(),
+                &BekreftelseRow {
+                    id: Uuid::new_v4(),
                     periode_id,
-                    gjelder_til - Duration::days(14),
+                    gjelder_fra: gjelder_til - Duration::days(14),
                     gjelder_til,
                     har_jobbet,
                     vil_fortsette,
-                    "ARBEIDSSOEKERREGISTERET".to_string(),
-                    gjelder_til,
-                ),
+                    bekreftelsesloesning: "ARBEIDSSOEKERREGISTERET".to_string(),
+                    tidspunkt: gjelder_til,
+                },
             )
             .await
             .expect("Kunne ikke sette inn bekreftelse for testoppsett");

@@ -30,9 +30,9 @@ impl KartleggingRow {
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn select_by_periode_id<'a>(
+pub async fn select_by_periode_id(
     tx: &mut Transaction<'_, Postgres>,
-    periode_id: &'a Uuid,
+    periode_id: &Uuid,
 ) -> anyhow::Result<Vec<KartleggingRow>> {
     tracing::debug!("Select kartlegging by periode_id");
     let rows = sqlx::query_as::<_, KartleggingRow>(
@@ -55,9 +55,9 @@ pub async fn select_by_periode_id<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn select_by_arbeidssoeker_id<'a>(
+pub async fn select_by_arbeidssoeker_id(
     tx: &mut Transaction<'_, Postgres>,
-    arbeidssoeker_id: &'a i64,
+    arbeidssoeker_id: &i64,
 ) -> anyhow::Result<Vec<KartleggingRow>> {
     tracing::debug!("Select latest kartlegging by arbeidssoeker_id");
     let rows = sqlx::query_as::<_, KartleggingRow>(
@@ -80,9 +80,9 @@ pub async fn select_by_arbeidssoeker_id<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn insert<'a>(
+pub async fn insert(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a KartleggingRow,
+    row: &KartleggingRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Insert kartlegging");
     let result = sqlx::query(
@@ -97,11 +97,11 @@ pub async fn insert<'a>(
         ) VALUES ($1, $2, $3, $4, $5, $6)
         "#,
     )
-    .bind(&row.periode_id)
-    .bind(&row.arbeidssoeker_id)
-    .bind(&row.arbeidssoeker_fra)
-    .bind(&row.arbeidssoeker_til)
-    .bind(&row.arbeidsledig_fra)
+    .bind(row.periode_id)
+    .bind(row.arbeidssoeker_id)
+    .bind(row.arbeidssoeker_fra)
+    .bind(row.arbeidssoeker_til)
+    .bind(row.arbeidsledig_fra)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
@@ -110,11 +110,11 @@ pub async fn insert<'a>(
 
 #[allow(unused)]
 #[tracing::instrument(skip_all)]
-pub async fn update<'a>(
+pub async fn update(
     tx: &mut Transaction<'_, Postgres>,
-    periode_id: &'a Uuid,
-    arbeidssoeker_til: &'a Option<OffsetDateTime>,
-    arbeidsledig_fra: &'a Option<OffsetDateTime>,
+    periode_id: &Uuid,
+    arbeidssoeker_til: &Option<OffsetDateTime>,
+    arbeidsledig_fra: &Option<OffsetDateTime>,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Update kartlegging");
     let result = sqlx::query(

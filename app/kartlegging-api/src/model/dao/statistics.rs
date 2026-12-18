@@ -43,7 +43,7 @@ pub async fn count(tx: &mut Transaction<'_, Postgres>) -> anyhow::Result<Kartleg
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn count_by_kontor_id<'a>(
+pub async fn count_by_kontor_id(
     tx: &mut Transaction<'_, Postgres>,
     kontor_id_list: &Vec<String>,
 ) -> anyhow::Result<KartleggingStatisticsRow> {

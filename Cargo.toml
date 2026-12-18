@@ -58,17 +58,13 @@ members = [
 edition = "2024"
 
 [workspace.dependencies]
-syn = "3.0"
-quote = "1.0"
 rand = "0.10"
 async-trait = "0.1"
 axum = "0.8"
-axum-test = "21.1"
 base64 = "0.23"
 jiff = { version = "1.1.0", features = ["static"] }
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros", "large-dates"] }
 futures = "0.3"
-http-body-util = "0.1"
 log = "0.4"
 env_logger = "0.11"
 opentelemetry = { version = "0.33", features = ["trace"] }
@@ -109,7 +105,6 @@ regex = "1"
 strum = { version = "0.28", features = ["derive"] }
 serde_with = { version = "3", features = ["time_0_3"] }
 utoipa-swagger-ui = { version = "10.0", features = ["axum"] }
-itertools = "0.15"
 maud = { version = "0.27", features = ["axum"] }
 
 testcontainers = "0.27"

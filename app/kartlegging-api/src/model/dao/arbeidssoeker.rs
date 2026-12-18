@@ -37,7 +37,7 @@ impl ArbeidssoekerRow {
 pub async fn count_by_kontortilknytning(
     tx: &mut Transaction<'_, Postgres>,
     kontor_id: &str,
-    kontor_typer: &Vec<String>,
+    kontor_typer: &[String],
     ledig_siden: &Option<Date>,
 ) -> anyhow::Result<i64> {
     tracing::debug!("Count arbeidssøkere by kontortilknytning");
@@ -52,7 +52,7 @@ pub async fn count_by_kontortilknytning(
             WHERE kt.kontor_id = $1 AND kt.kontor_type = ANY($2) AND k.arbeidssoeker_til IS NULL AND k.arbeidsledig_fra NOTNULL AND k.arbeidsledig_fra > $3
             "#,
             ).bind(kontor_id)
-                    .bind(&kontor_typer[..])
+                    .bind(kontor_typer)
                     .bind(timestamp)
                     .fetch_one(&mut **tx)
                     .await?
@@ -67,7 +67,7 @@ pub async fn count_by_kontortilknytning(
             WHERE kt.kontor_id = $1 AND kt.kontor_type = ANY($2) AND k.arbeidssoeker_til IS NULL
             "#,
             ).bind(kontor_id)
-                    .bind(&kontor_typer[..])
+                    .bind(kontor_typer)
                     .fetch_one(&mut **tx)
                     .await?
         }
@@ -249,9 +249,9 @@ pub async fn select_by_kontortilknytning(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn insert<'a>(
+pub async fn insert(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a ArbeidssoekerRow,
+    row: &ArbeidssoekerRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Insert arbeidssøker");
     let result = sqlx::query(
@@ -267,7 +267,7 @@ pub async fn insert<'a>(
         ) VALUES ($1, $2, $3, $4, $5, $6, $7)
         "#,
     )
-    .bind(&row.id)
+    .bind(row.id)
     .bind(&row.aktor_id)
     .bind(&row.identitetsnummer)
     .bind(&row.fornavn)
@@ -281,9 +281,9 @@ pub async fn insert<'a>(
 
 #[allow(unused)]
 #[tracing::instrument(skip_all)]
-pub async fn update<'a>(
+pub async fn update(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a ArbeidssoekerRow,
+    row: &ArbeidssoekerRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Update arbeidssøker");
     let result = sqlx::query(
@@ -310,10 +310,10 @@ pub async fn update<'a>(
 
 #[allow(unused)]
 #[tracing::instrument(skip_all)]
-pub async fn update_navn<'a>(
+pub async fn update_navn(
     tx: &mut Transaction<'_, Postgres>,
-    aktor_id: &'a String,
-    navn: &'a Navn,
+    aktor_id: &String,
+    navn: &Navn,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Update arbeidssøker");
     let result = sqlx::query(
@@ -327,9 +327,9 @@ pub async fn update_navn<'a>(
         "#,
     )
     .bind(aktor_id)
-    .bind(&navn.fornavn())
-    .bind(&navn.mellomnavn())
-    .bind(&navn.etternavn())
+    .bind(navn.fornavn())
+    .bind(navn.mellomnavn())
+    .bind(navn.etternavn())
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;

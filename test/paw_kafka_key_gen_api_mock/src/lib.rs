@@ -83,7 +83,7 @@ pub fn create_kafka_key_mock_response(arbeidssoeker_id: i64) -> KeyMockResponse 
 pub fn create_ideniteter_mock_response(
     arbeidssoeker_id: i64,
     aktor_id: &str,
-    identiteter: &Vec<&str>,
+    identiteter: &[&str],
 ) -> IdentiteterMockResponse {
     let mut alle_identiteter = vec![];
     alle_identiteter.push(MockIdentitet {
@@ -96,9 +96,9 @@ pub fn create_ideniteter_mock_response(
         identitet_type: "ARBEIDSSOEKERID".to_string(),
         gjeldende: true,
     });
-    for i in 0..identiteter.len() {
+    for (i, &identitet) in identiteter.iter().enumerate() {
         alle_identiteter.push(MockIdentitet {
-            identitet: identiteter[i].to_string(),
+            identitet: identitet.to_string(),
             identitet_type: "FOLKEREGISTERIDENT".to_string(),
             gjeldende: i == 0, // Sett den første identiteten som gjeldende
         });
@@ -120,27 +120,22 @@ pub async fn init_kafka_key_gen_api_mocks(
         match &exchange.response {
             KafkaKeyGenMockResponse::KafkaKeys { payload } => {
                 mocks.push(
-                    hent_api_mock(mockito_server, &exchange.ident, exchange.status, &payload).await,
+                    hent_api_mock(mockito_server, &exchange.ident, exchange.status, payload).await,
                 );
                 mocks.push(
                     hent_eller_opprett_api_mock(
                         mockito_server,
                         &exchange.ident,
                         exchange.status,
-                        &payload,
+                        payload,
                     )
                     .await,
                 );
             }
             KafkaKeyGenMockResponse::Identiteter { payload } => {
                 mocks.push(
-                    identiteter_api_mock(
-                        mockito_server,
-                        &exchange.ident,
-                        exchange.status,
-                        &payload,
-                    )
-                    .await,
+                    identiteter_api_mock(mockito_server, &exchange.ident, exchange.status, payload)
+                        .await,
                 );
             }
         }

@@ -21,6 +21,7 @@ pub(crate) fn routes(pg_pool: PgPool) -> Router {
         .with_state(RouterState::new(pg_pool.clone()))
 }
 
+#[allow(clippy::result_large_err)]
 #[tracing::instrument(skip_all)]
 async fn get_statistics(
     State(state): State<RouterState>,
@@ -29,6 +30,7 @@ async fn get_statistics(
     Ok(Json(response))
 }
 
+#[allow(clippy::result_large_err)]
 #[tracing::instrument(skip_all)]
 async fn post_statistics(
     State(state): State<RouterState>,
@@ -42,6 +44,7 @@ async fn post_statistics(
     Ok(Json(response))
 }
 
+#[allow(clippy::result_large_err)]
 async fn fetch_statistics(
     pg_pool: PgPool,
     optional_kontor_id: Option<String>,

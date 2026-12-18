@@ -1,3 +1,4 @@
+use eksterne_hendelser::{bekreftelse::bekreftelse::Bekreftelse, vo::metadata::Metadata};
 use sqlx::{FromRow, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -14,26 +15,17 @@ pub(crate) struct BekreftelseRow {
     pub tidspunkt: OffsetDateTime,
 }
 
-impl BekreftelseRow {
-    pub fn new(
-        id: Uuid,
-        periode_id: Uuid,
-        gjelder_fra: OffsetDateTime,
-        gjelder_til: OffsetDateTime,
-        har_jobbet: bool,
-        vil_fortsette: bool,
-        bekreftelsesloesning: String,
-        tidspunkt: OffsetDateTime,
-    ) -> Self {
+impl From<&Bekreftelse> for BekreftelseRow {
+    fn from(hendelse: &Bekreftelse) -> Self {
         Self {
-            id,
-            periode_id,
-            gjelder_fra,
-            gjelder_til,
-            har_jobbet,
-            vil_fortsette,
-            bekreftelsesloesning,
-            tidspunkt,
+            id: hendelse.id,
+            periode_id: hendelse.periode_id,
+            gjelder_fra: hendelse.svar.gjelder_fra,
+            gjelder_til: hendelse.svar.gjelder_til,
+            har_jobbet: hendelse.svar.har_jobbet_i_denne_perioden,
+            vil_fortsette: hendelse.svar.vil_fortsette_som_arbeidssoeker,
+            bekreftelsesloesning: hendelse.bekreftelsesloesning.as_ref().to_string(),
+            tidspunkt: hendelse.svar.sendt_inn_av.tidspunkt().to_owned(),
         }
     }
 }
@@ -139,9 +131,9 @@ pub async fn select_by_periode_ids(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn insert<'a>(
+pub async fn insert(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a BekreftelseRow,
+    row: &BekreftelseRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Insert bekreftelse");
     let result = sqlx::query(
@@ -159,14 +151,14 @@ pub async fn insert<'a>(
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         "#,
     )
-    .bind(&row.id)
-    .bind(&row.periode_id)
-    .bind(&row.gjelder_fra)
-    .bind(&row.gjelder_til)
-    .bind(&row.har_jobbet)
-    .bind(&row.vil_fortsette)
+    .bind(row.id)
+    .bind(row.periode_id)
+    .bind(row.gjelder_fra)
+    .bind(row.gjelder_til)
+    .bind(row.har_jobbet)
+    .bind(row.vil_fortsette)
     .bind(&row.bekreftelsesloesning)
-    .bind(&row.tidspunkt)
+    .bind(row.tidspunkt)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
@@ -174,9 +166,9 @@ pub async fn insert<'a>(
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn update<'a>(
+pub async fn update(
     tx: &mut Transaction<'_, Postgres>,
-    row: &'a BekreftelseRow,
+    row: &BekreftelseRow,
 ) -> anyhow::Result<u64> {
     tracing::debug!("Update bekreftelse");
     let result = sqlx::query(
@@ -193,14 +185,14 @@ pub async fn update<'a>(
         ) = ($2, $3, $4, $5, $6, $7, $8, $9) WHERE id = $1
         "#,
     )
-    .bind(&row.id)
-    .bind(&row.periode_id)
-    .bind(&row.gjelder_fra)
-    .bind(&row.gjelder_til)
-    .bind(&row.har_jobbet)
-    .bind(&row.vil_fortsette)
+    .bind(row.id)
+    .bind(row.periode_id)
+    .bind(row.gjelder_fra)
+    .bind(row.gjelder_til)
+    .bind(row.har_jobbet)
+    .bind(row.vil_fortsette)
     .bind(&row.bekreftelsesloesning)
-    .bind(&row.tidspunkt)
+    .bind(row.tidspunkt)
     .bind(OffsetDateTime::now_utc())
     .execute(&mut **tx)
     .await?;
